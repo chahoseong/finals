@@ -5,7 +5,6 @@
 
 $ProjectRoot = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $PackageRoot = Join-Path $ProjectRoot 'Saved\Packages'
-$DefaultMap  = '/Game/Maps/L_Default'
 
 # Real game binaries, not the bootstrap launchers at the package root: a launcher only spawns the real
 # exe as a child, so stopping the launcher would leave the server or client running.
@@ -88,15 +87,13 @@ function Test-FinalsConnection {
     $listening = Test-FinalsServerListening -ServerLog $ServerLog -Port $Port
     if ($listening.Status -ne 'Pass') { return $listening }
 
-    $map = [regex]::Escape($DefaultMap)
+    # The map is not checked: the server picks it, and the client asks to join only after loading it.
     $stages = @(
-        @{ Name = 'ClientWelcomed';  Log = $ClientLog; Pattern = "Welcomed by server \(Level: $map," }
-        # Only a load after the welcome counts: a client that fails to connect may load this map by itself.
-        @{ Name = 'ClientMapLoaded'; Log = $ClientLog; Pattern = "(?s)Welcomed by server .*Load map complete $map\r?\n" }
-        @{ Name = 'ServerJoined';    Log = $ServerLog; Pattern = 'Join succeeded:' }
+        @{ Name = 'ClientWelcomed'; Log = $ClientLog; Pattern = 'Welcomed by server' }
+        @{ Name = 'ServerJoined';   Log = $ServerLog; Pattern = 'Join succeeded:' }
     )
     $waiting = $stages | Where-Object { $_.Log -cnotmatch $_.Pattern } | Select-Object -First 1
-    if (-not $waiting) { return New-FinalsResult Pass 'Done' 'client was welcomed, loaded the map and joined' }
+    if (-not $waiting) { return New-FinalsResult Pass 'Done' 'client was welcomed and joined' }
 
     $failure = [regex]::Match("$ClientLog`n$ServerLog", '(NetworkFailure|TravelFailure|PreLogin failure|Join failure): [^\r\n]*')
     if ($failure.Success) { return New-FinalsResult Fail $waiting.Name $failure.Value 'ConnectionFailed' }

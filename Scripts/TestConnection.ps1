@@ -3,8 +3,8 @@
     Starts one packaged server and one client and judges from their logs whether the client joined.
 
 .DESCRIPTION
-    Passes when the server listens on the port, the client is welcomed and loads the server's map, and
-    the server logs "Join succeeded". It does not check how long the connection holds afterwards.
+    Passes when the server listens on the port, the client is welcomed and the server logs
+    "Join succeeded". It does not check how long the connection holds afterwards.
     Each run writes to its own directory, Saved\Logs\ConnectTest\<time>_<id>.
     Exit code: 0 when the test passes, 1 when it fails.
 
