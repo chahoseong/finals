@@ -81,11 +81,16 @@ function Test-FinalsServerListening {
 }
 
 function Test-FinalsConnection {
-    <# Judges one server and one client from their log texts, walking the stages in connection order. #>
-    param([string]$ServerLog, [string]$ClientLog, [Parameter(Mandatory)][int]$Port)
+    <#
+    Judges one server and one client from their log texts, walking the stages in connection order.
+    -ServerLogStart: character offset in the server log where this client's attempt begins. Join and
+    failure lines before it belong to earlier clients of the same server and are ignored.
+    #>
+    param([string]$ServerLog, [string]$ClientLog, [Parameter(Mandatory)][int]$Port, [int]$ServerLogStart = 0)
 
     $listening = Test-FinalsServerListening -ServerLog $ServerLog -Port $Port
     if ($listening.Status -ne 'Pass') { return $listening }
+    $ServerLog = $ServerLog.Substring([math]::Min([math]::Max($ServerLogStart, 0), $ServerLog.Length))
 
     # The map is not checked: the server picks it, and the client asks to join only after loading it.
     $stages = @(

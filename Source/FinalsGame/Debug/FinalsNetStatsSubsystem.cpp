@@ -19,8 +19,6 @@
 #include "Framework/Application/SlateApplication.h"
 #include "GameFramework/PlayerController.h"
 #include "HAL/IConsoleManager.h"
-#include "HAL/PlatformTime.h"
-#include "Misc/OutputDeviceRedirector.h"
 #include "Rendering/SlateRenderer.h"
 #include "UObject/UnrealType.h"
 
@@ -33,9 +31,6 @@ DEFINE_LOG_CATEGORY_STATIC(LogFinalsNet, Log, All);
 namespace FinalsNetStats
 {
 	constexpr float LogIntervalSeconds = 1.f;
-	constexpr float ScheduleTickSeconds = 0.05f;
-	/** The engine updates RTT, loss and packet rates once per second. */
-	constexpr float MinSegmentSeconds = 1.f;
 
 	TAutoConsoleVariable<bool> CVarOverlay(
 		TEXT("finals.NetStats"),
@@ -45,37 +40,7 @@ namespace FinalsNetStats
 	TAutoConsoleVariable<bool> CVarLog(
 		TEXT("finals.NetStats.Log"),
 		false,
-		TEXT("Log the connection statistics once per second. Always on while an emulation schedule runs."));
-
-	FAutoConsoleCommandWithWorldArgsAndOutputDevice CmdEmulationSchedule(
-		TEXT("finals.Net.EmulationSchedule"),
-		TEXT("finals.Net.EmulationSchedule <SegmentSeconds> <Profile> <Profile> ... - switch the network emulation ")
-		TEXT("profile (Off, Good, Average, Bad) every SegmentSeconds, starting once the client has joined a server."),
-		FConsoleCommandWithWorldArgsAndOutputDeviceDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World, FOutputDevice& Output)
-		{
-			UGameInstance* GameInstance = World ? World->GetGameInstance() : nullptr;
-			UFinalsNetStatsSubsystem* Subsystem = GameInstance ? GameInstance->GetSubsystem<UFinalsNetStatsSubsystem>() : nullptr;
-
-			FString Error;
-			if (!Subsystem)
-			{
-				Error = TEXT("only available in a running client");
-			}
-			else if (Args.Num() < 2)
-			{
-				Error = TEXT("usage: finals.Net.EmulationSchedule <SegmentSeconds> <Profile> <Profile> ...");
-			}
-			else if (Subsystem->StartEmulationSchedule(Args[0], MakeArrayView(Args).RightChop(1), Error))
-			{
-				return;
-			}
-
-			UE_LOG(LogFinalsNet, Error, TEXT("NetEmuSchedule Rejected Detail=\"%s\""), *Error);
-			if (&Output != GLog) // -ExecCmds passes the log itself
-			{
-				Output.Log(Error);
-			}
-		}));
+		TEXT("Log the connection statistics once per second."));
 
 	// ---- Packet simulation settings ----
 
@@ -105,23 +70,9 @@ namespace FinalsNetStats
 		return Profiles;
 	}
 
-	const FKnownProfile* FindKnownProfile(const FString& Name)
-	{
-		return GetKnownProfiles().FindByPredicate([&Name](const FKnownProfile& Profile)
-		{
-			return Profile.Name.Equals(Name, ESearchCase::IgnoreCase);
-		});
-	}
-
 	bool AreSettingsEqual(const FPacketSimulationSettings& A, const FPacketSimulationSettings& B)
 	{
 		return FPacketSimulationSettings::StaticStruct()->CompareScriptStruct(&A, &B, PPF_None);
-	}
-
-	bool IsProfileApplied(const FString& Name, const FPacketSimulationSettings& Settings)
-	{
-		const FKnownProfile* Profile = FindKnownProfile(Name);
-		return Profile && AreSettingsEqual(Profile->Settings, Settings);
 	}
 
 	/** The engine does not keep the name of the applied profile, so compare every setting. */
@@ -142,16 +93,6 @@ namespace FinalsNetStats
 		{
 			Visitor(It->GetFName(), It->GetPropertyValue_InContainer(&Settings));
 		}
-	}
-
-	FString DescribeAllSettings(const FPacketSimulationSettings& Settings)
-	{
-		TArray<FString> Parts;
-		ForEachSetting(Settings, [&Parts](FName Name, int32 Value)
-		{
-			Parts.Add(FString::Printf(TEXT("%s=%d"), *Name.ToString(), Value));
-		});
-		return FString::Join(Parts, TEXT(" "));
 	}
 
 	/** Settings in effect that the delay ranges and loss rates do not show. Some override the delay ranges. */
@@ -225,8 +166,6 @@ namespace FinalsNetStats
 		FLinearColor SectionTitle = FLinearColor::FromSRGBColor(FColor(0x93, 0xC5, 0xFD));
 		FLinearColor Connected = FLinearColor::FromSRGBColor(FColor(0x4A, 0xDE, 0x80));
 		FLinearColor Disconnected = FLinearColor::FromSRGBColor(FColor(0xF8, 0x71, 0x71));
-		/** The applied settings differ from the requested profile. Never used for measured values. */
-		FLinearColor Warning = FLinearColor::FromSRGBColor(FColor(0xFB, 0xBF, 0x24));
 		FLinearColor Divider = FLinearColor::FromSRGBColor(FColor(0x37, 0x41, 0x51));
 
 		FNetStatsTextStyle TitleText = { 16.f, TEXT("Bold") };
@@ -261,13 +200,7 @@ namespace FinalsNetStats
 	{
 		bool bConnected = false;
 
-		bool bScheduleRunning = false;
-		FString Segment;
-		FString RequestedProfile;
-		FString Remaining;
-
 		FString AppliedProfile;
-		bool bProfileMismatch = false;
 		FString OutDelay;
 		FString InDelay;
 		FString OutLossSetting;
@@ -439,28 +372,12 @@ namespace FinalsNetStats
 			return;
 		}
 
-		// What the schedule asked for; the applied settings follow in their own section.
-		if (Data.bScheduleRunning)
-		{
-			BeginSection();
-			SectionTitle(TEXT("EMULATION TEST"));
-			Painter.BeginRow(Style.BodyText);
-			Painter.TextLeft(Data.Segment, 0.f, Style.BodyText, Style.PrimaryText);
-			Painter.TextRight(Data.Remaining, Right, Style.BodyText, Style.PrimaryText);
-			Painter.EndRow();
-			Painter.AddSpace(Style.RowGap);
-			Painter.BeginRow(Style.BodyText);
-			Painter.TextLeft(TEXT("Requested profile"), 0.f, Style.BodyText, Style.SecondaryText);
-			Painter.TextRight(Data.RequestedProfile, Right, Style.BodyText, Style.PrimaryText);
-			Painter.EndRow();
-		}
-
 		// Settings in effect
 		BeginSection();
 		SectionTitle(TEXT("EMULATION"));
 		Painter.BeginRow(Style.BodyText);
 		Painter.TextLeft(TEXT("Profile"), 0.f, Style.BodyText, Style.SecondaryText);
-		Painter.TextRight(Data.AppliedProfile, Right, Style.BodyText, Data.bProfileMismatch ? Style.Warning : Style.PrimaryText);
+		Painter.TextRight(Data.AppliedProfile, Right, Style.BodyText, Style.PrimaryText);
 		Painter.EndRow();
 		Painter.AddSpace(Style.TitleGap);
 		ColumnHeader();
@@ -543,23 +460,12 @@ void UFinalsNetStatsSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 		FDebugDrawDelegate::CreateUObject(this, &UFinalsNetStatsSubsystem::DrawOverlay));
 	LogTickerHandle = FTSTicker::GetCoreTicker().AddTicker(
 		FTickerDelegate::CreateUObject(this, &UFinalsNetStatsSubsystem::LogStats), FinalsNetStats::LogIntervalSeconds);
-	if (GEngine)
-	{
-		NetworkFailureHandle = GEngine->OnNetworkFailure().AddUObject(this, &UFinalsNetStatsSubsystem::OnNetworkFailure);
-		TravelFailureHandle = GEngine->OnTravelFailure().AddUObject(this, &UFinalsNetStatsSubsystem::OnTravelFailure);
-	}
 #endif
 }
 
 void UFinalsNetStatsSubsystem::Deinitialize()
 {
 #if WITH_FINALS_NET_STATS
-	AbortSchedule(TEXT("Shutdown"));
-	if (GEngine)
-	{
-		GEngine->OnNetworkFailure().Remove(NetworkFailureHandle);
-		GEngine->OnTravelFailure().Remove(TravelFailureHandle);
-	}
 	FTSTicker::RemoveTicker(LogTickerHandle);
 	UDebugDrawService::Unregister(DrawHandle);
 #endif
@@ -603,8 +509,7 @@ bool UFinalsNetStatsSubsystem::TryReadStats(FFinalsNetStats& OutStats) const
 
 bool UFinalsNetStatsSubsystem::LogStats(float DeltaTime)
 {
-	// The schedule does not touch the console variable, so its value applies again when the schedule ends.
-	if (!IsScheduleActive() && !FinalsNetStats::CVarLog.GetValueOnGameThread())
+	if (!FinalsNetStats::CVarLog.GetValueOnGameThread())
 	{
 		return true;
 	}
@@ -615,150 +520,16 @@ bool UFinalsNetStatsSubsystem::LogStats(float DeltaTime)
 		const FPacketSimulationSettings& Settings = FindServerConnection()->Driver->PacketSimulationSettings;
 
 		// Meant to be parsed by scripts: keep the keys and their order stable.
-		// Seg counts from 1; 0 means that no schedule segment is running.
 		UE_LOG(LogFinalsNet, Log, TEXT("NetStats Profile=%s Emu=[Out=%d-%d In=%d-%d Loss=%d/%d] Other=[%s] ")
-			TEXT("RttMs=%.1f JitterMs=%.1f InLoss=%.2f OutLoss=%.2f InPps=%d OutPps=%d Seg=%d"),
+			TEXT("RttMs=%.1f JitterMs=%.1f InLoss=%.2f OutLoss=%.2f InPps=%d OutPps=%d"),
 			*FinalsNetStats::IdentifyProfile(Settings),
 			Settings.PktLagMin, Settings.PktLagMax, Settings.PktIncomingLagMin, Settings.PktIncomingLagMax,
 			Settings.PktLoss, Settings.PktIncomingLoss,
 			*FString::Join(FinalsNetStats::ListOtherSettings(Settings), TEXT(" ")),
 			Stats.RttMs, Stats.JitterMs, Stats.InLossPercent, Stats.OutLossPercent,
-			Stats.InPacketsPerSecond, Stats.OutPacketsPerSecond, ScheduleSegment + 1);
+			Stats.InPacketsPerSecond, Stats.OutPacketsPerSecond);
 	}
 	return true;
-}
-
-// ---- Emulation schedule ----
-
-bool UFinalsNetStatsSubsystem::StartEmulationSchedule(const FString& SegmentSecondsText, TConstArrayView<FString> ProfileNames, FString& OutError)
-{
-	const float SegmentSeconds = SegmentSecondsText.IsNumeric() ? FCString::Atof(*SegmentSecondsText) : 0.f;
-	if (!FMath::IsFinite(SegmentSeconds) || SegmentSeconds < FinalsNetStats::MinSegmentSeconds)
-	{
-		OutError = FString::Printf(TEXT("segment time '%s' is not a number of at least %.0f second"),
-			*SegmentSecondsText, FinalsNetStats::MinSegmentSeconds);
-		return false;
-	}
-	if (ProfileNames.IsEmpty())
-	{
-		OutError = TEXT("no profile given");
-		return false;
-	}
-
-	TArray<FString> Profiles;
-	for (const FString& Name : ProfileNames)
-	{
-		// The engine keeps the previous settings when a profile is missing, so check before starting.
-		const FinalsNetStats::FKnownProfile* Profile = FinalsNetStats::FindKnownProfile(Name);
-		if (!Profile)
-		{
-			OutError = FString::Printf(TEXT("profile '%s' is not Off, Good, Average or Bad, or is missing from Engine.ini"), *Name);
-			return false;
-		}
-		Profiles.Add(Profile->Name);
-	}
-
-	AbortSchedule(TEXT("Replaced"));
-	ScheduleProfiles = MoveTemp(Profiles);
-	ScheduleSegmentSeconds = SegmentSeconds;
-
-	UE_LOG(LogFinalsNet, Log, TEXT("NetEmuSchedule Start SegmentSec=%.1f Segments=%d Profiles=%s"),
-		ScheduleSegmentSeconds, ScheduleProfiles.Num(), *FString::Join(ScheduleProfiles, TEXT(",")));
-
-	ScheduleTickerHandle = FTSTicker::GetCoreTicker().AddTicker(
-		FTickerDelegate::CreateUObject(this, &UFinalsNetStatsSubsystem::TickSchedule), FinalsNetStats::ScheduleTickSeconds);
-	return true;
-}
-
-bool UFinalsNetStatsSubsystem::TickSchedule(float DeltaTime)
-{
-	if (!FindServerConnection())
-	{
-		if (!IsScheduleRunning())
-		{
-			return true; // -ExecCmds runs before the client has joined
-		}
-		AbortSchedule(TEXT("ConnectionClosed"));
-		return false;
-	}
-
-	if (!IsScheduleRunning())
-	{
-		StartSegment(0);
-		return true;
-	}
-
-	if (FPlatformTime::Seconds() - SegmentStartSeconds < ScheduleSegmentSeconds)
-	{
-		return true;
-	}
-
-	if (ScheduleProfiles.IsValidIndex(ScheduleSegment + 1))
-	{
-		StartSegment(ScheduleSegment + 1);
-		return true;
-	}
-
-	UE_LOG(LogFinalsNet, Log, TEXT("NetEmuSchedule Done Segments=%d"), ScheduleProfiles.Num());
-	ClearSchedule();
-	return false;
-}
-
-void UFinalsNetStatsSubsystem::StartSegment(int32 Segment)
-{
-	ScheduleSegment = Segment;
-	SegmentStartSeconds = FPlatformTime::Seconds();
-
-	const FString& Requested = ScheduleProfiles[Segment];
-	const FString Command = Requested == TEXT("Off")
-		? FString(TEXT("NetEmulation.Off"))
-		: FString::Printf(TEXT("NetEmulation.PktEmulationProfile %s"), *Requested);
-	const bool bExecuted = GEngine->Exec(GetGameInstance()->GetWorld(), *Command);
-
-	// Executed only says that the command exists; Applied compares the driver's settings with the profile.
-	const UNetConnection* Connection = FindServerConnection();
-	const FPacketSimulationSettings Settings = Connection ? Connection->Driver->PacketSimulationSettings : FPacketSimulationSettings();
-	const bool bApplied = Connection && FinalsNetStats::IsProfileApplied(Requested, Settings);
-
-	UE_LOG(LogFinalsNet, Log, TEXT("NetEmuSchedule Seg=%d Profile=%s Executed=%d Applied=%d Actual=%s Settings=[%s]"),
-		Segment + 1, *Requested, bExecuted ? 1 : 0, bApplied ? 1 : 0,
-		Connection ? *FinalsNetStats::IdentifyProfile(Settings) : TEXT("None"),
-		Connection ? *FinalsNetStats::DescribeAllSettings(Settings) : TEXT(""));
-}
-
-void UFinalsNetStatsSubsystem::AbortSchedule(const FString& Reason, const FString& Detail)
-{
-	if (IsScheduleActive())
-	{
-		const FString SafeDetail = Detail.Replace(TEXT("\""), TEXT("'")).Replace(TEXT("\r"), TEXT(" ")).Replace(TEXT("\n"), TEXT(" "));
-		UE_LOG(LogFinalsNet, Warning, TEXT("NetEmuSchedule Aborted Seg=%d Reason=%s Detail=\"%s\""),
-			ScheduleSegment + 1, *Reason, *SafeDetail);
-		ClearSchedule();
-	}
-}
-
-void UFinalsNetStatsSubsystem::ClearSchedule()
-{
-	FTSTicker::RemoveTicker(ScheduleTickerHandle);
-	ScheduleTickerHandle.Reset();
-	ScheduleProfiles.Reset();
-	ScheduleSegmentSeconds = 0.f;
-	ScheduleSegment = INDEX_NONE;
-	SegmentStartSeconds = 0.0;
-}
-
-void UFinalsNetStatsSubsystem::OnNetworkFailure(UWorld* World, UNetDriver* NetDriver, ENetworkFailure::Type FailureType, const FString& Error)
-{
-	// The driver is the pending one until the client has loaded the server's map.
-	if (NetDriver && (NetDriver->NetDriverName == NAME_GameNetDriver || NetDriver->NetDriverName == NAME_PendingNetDriver))
-	{
-		AbortSchedule(ENetworkFailure::ToString(FailureType), Error);
-	}
-}
-
-void UFinalsNetStatsSubsystem::OnTravelFailure(UWorld* World, ETravelFailure::Type FailureType, const FString& Error)
-{
-	AbortSchedule(ETravelFailure::ToString(FailureType), Error);
 }
 
 // ---- Overlay ----
@@ -789,16 +560,6 @@ void UFinalsNetStatsSubsystem::DrawOverlay(UCanvas* Canvas, APlayerController* P
 		if (const int32 NumOther = FinalsNetStats::ListOtherSettings(Settings).Num())
 		{
 			Data.OtherSettings = FString::Printf(TEXT("Other settings in effect: %d (see Other= in the log)"), NumOther);
-		}
-
-		if (IsScheduleRunning())
-		{
-			const double Remaining = ScheduleSegmentSeconds - (FPlatformTime::Seconds() - SegmentStartSeconds);
-			Data.bScheduleRunning = true;
-			Data.Segment = FString::Printf(TEXT("Segment %d / %d"), ScheduleSegment + 1, ScheduleProfiles.Num());
-			Data.RequestedProfile = ScheduleProfiles[ScheduleSegment];
-			Data.Remaining = FString::Printf(TEXT("Remaining: %d s"), FMath::CeilToInt32(FMath::Max(Remaining, 0.0)));
-			Data.bProfileMismatch = !FinalsNetStats::IsProfileApplied(Data.RequestedProfile, Settings);
 		}
 
 		FFinalsNetStats Stats;
