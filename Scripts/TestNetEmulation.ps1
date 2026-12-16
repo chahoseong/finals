@@ -8,7 +8,9 @@
     (finals.NetStats.Log 1). The script waits until the client has joined and logged at least one NetStats
     line, stops the client, and compares every NetStats line of its log with the settings expected below:
     Profile=<Profile>, the delay ranges and loss rates in Emu=[...], and no other setting in Other=[...].
-    The server runs without emulation.
+    A profile fails when its client does not join, when no NetStats line is logged within 30 seconds of
+    the join, or when any line differs. Lines written while the client is being stopped do not make up
+    for a failed wait. The server runs without emulation; when it exits, the remaining profiles are not run.
 
     The expected settings are defined in this script, not read from the package, and are compared with
     Config/DefaultEngine.ini before anything starts.
@@ -236,13 +238,19 @@ try {
         if ($result.Connection -ne 'PASS') {
             $result.Detail = "$($run.Kind) $($run.Reason)".Trim()
         }
+        elseif ($run.Status -ne 'Pass') {
+            # After a join, $run is the NetStats wait. Lines the client wrote while it was being stopped do
+            # not make up for a wait that timed out or ended with an exit.
+            $result.Settings = 'FAIL'
+            $result.Detail = "waiting for NetStats: $($run.Kind) $($run.Reason)".Trim()
+        }
         elseif ($stats.Unparsed.Count -gt 0) {
             $result.Settings = 'FAIL'
             $result.Detail = "NetStats line in an unexpected format: $($stats.Unparsed[0])"
         }
         elseif ($stats.Lines.Count -eq 0) {
             $result.Settings = 'FAIL'
-            $result.Detail = "no NetStats line: $($run.Kind) $($run.Reason)".Trim()
+            $result.Detail = 'no NetStats line in the client log'
         }
         else {
             $result.Mismatches = @(Compare-NetStats -ProfileName $profileName -Lines $stats.Lines)
@@ -284,6 +292,5 @@ foreach ($r in @($results | Where-Object { $_.Connection -eq 'FAIL' -or $_.Setti
 $passed = $serverResult.Status -eq 'Pass' -and -not ($results | Where-Object { $_.Connection -ne 'PASS' -or $_.Settings -ne 'PASS' })
 Write-Host ''
 Write-Host ('Result: {0}' -f $(if ($passed) { 'PASS' } else { 'FAIL' })) -ForegroundColor $(if ($passed) { 'Green' } else { 'Red' })
-Write-Host 'PASS means every profile was applied with the expected settings. Delay, jitter and loss were not measured.'
 Write-Host "Logs: $logDir"
 exit ([int](-not $passed))
