@@ -11,6 +11,11 @@ compared at the same moment. Characters are matched across processes by player n
 The criteria were set before measuring (Stage 2-2 plan). Changing a threshold changes what a pass means:
 note it in the report.
 
+Every check takes its time window from the input, then requires a gapless trace in that window, then judges
+every sample in it. Never pick samples by the value under test: a drop in speed would remove itself.
+A check is Pass, Fail (the samples show a violation) or Incomplete (too few samples to tell). Only Pass
+counts as passed; the exit code is 1 with any Fail, else 2 with any Incomplete.
+
 Runs with the Python that ships with the engine; standard library only.
 """
 
@@ -30,7 +35,6 @@ DEG_PER_COUNT = 0.07 * 2.5
 #             (0 forward, 90 right, -90 left, 180 back), or None for a move that is played but not judged
 # turn        start, end, degrees to the right
 # pitch       mouse moves while walking forward: start, end, counts up (+) or down (-)
-# pitch_window  the part of that walk in which the ground movement must not change
 # stops       releases followed by at least 1 s of standing still
 DEMO_SEGMENTS = [
     ("strafe_left", ["A"], 0.0, 1.5, -90.0),
@@ -51,8 +55,8 @@ CLOSE_SEGMENTS = [
 ]
 MOVES = {
     "Demo": {"segments": DEMO_SEGMENTS, "turn": (8.5, 9.5, 90.0), "pitch": [(10.6, 11.0, 150), (11.3, 11.7, -150)],
-             "pitch_window": (10.5, 12.0), "stops": [7.0, 14.0], "end": 16.0},
-    "Close": {"segments": CLOSE_SEGMENTS, "turn": (5.5, 8.5, 360.0), "pitch": [], "pitch_window": None,
+             "stops": [7.0, 14.0], "end": 16.0},
+    "Close": {"segments": CLOSE_SEGMENTS, "turn": (5.5, 8.5, 360.0), "pitch": [],
               "stops": [1.0, 3.0, 10.5, 12.5, 14.5], "end": 16.0},
 }
 
@@ -66,12 +70,20 @@ IDLE_YAW_DEG = 0.5                    # ...and turns less than this
 DIRECTION_TOLERANCE_DEG = 20.0        # remote animation direction during a segment
 STOP_TO_IDLE_SEC = 0.5                # observer shows standing still this soon after the server stops
 FINAL_POSITION_CM = 2.0               # server, actor and observer agree this closely...
-FINAL_YAW_DEG = 1.0                   # ...one second after the last input
-SETTLE_SEC = 1.0
+FINAL_YAW_DEG = 1.0                   # ...body and drawn mesh...
+SETTLE_SEC = 1.0                      # ...this long after the last movement input ended
+MAX_SAMPLE_GAP_SEC = 0.1              # longer without a sample is missing data: three frames of the 30 Hz server
 FOCUS_STOP_SEC = 0.5                  # after losing focus, the held key stops the character this soon
 PITCH_MIN_DEG = 20.0                  # the look up/down in Demo changes the control pitch at least this much...
 PITCH_HEADING_DEG = 1.0               # ...while the direction of movement stays within this...
-PITCH_YAW_DEG = 0.5                   # ...and the body's yaw within this
+PITCH_YAW_DEG = 0.5                   # ...the body's yaw within this...
+PITCH_SPEED_RATIO = 0.05              # ...and the speed within this fraction of the speed just before
+PITCH_BASELINE_SEC = 0.2
+TURN_TOLERANCE_DEG = 5.0              # the observer sees the turn, body and drawn mesh, this exactly
+# While turning, the observer's mesh trails its actor by at most this long: the movement component smooths
+# rotation over 0.05 s (NetworkSimulatedSmoothRotationTime), plus up to 0.1 s between updates.
+MESH_LAG_SEC = 0.15
+MESH_SETTLED_DEG = 1.0                # before and after the turn the mesh faces the way it does for its owner
 MOVING_CM_S = 10.0
 # Remote continuity: while the actor moves at a constant speed, no frame on the observer's screen shows
 # the mesh standing (slower than MOVING_CM_S) or stepping back by more than the trace's resolution.
@@ -105,7 +117,13 @@ TRACE = re.compile(
     r"TRACE t=([\d.]+) world=(\w+) pawn=(\S+) player=(\S+) role=(\w+) loc=([-\d.]+),([-\d.]+),([-\d.]+) "
     r"yaw=([-\d.]+) mesh=([-\d.]+),([-\d.]+),([-\d.]+) meshyaw=([-\d.]+) vel=([-\d.]+),([-\d.]+) "
     r"speed=([-\d.]+) dir=([-\d.]+) moving=(-?\d)(?: ctrl=([-\d.]+),([-\d.]+))?")
-INPUT = re.compile(r"INPUT t=([\d.]+) script=([-\d.]+) (\w+)")
+INPUT = re.compile(r"INPUT t=([\d.]+) script=([-\d.]+) (\w+)(?: ([^\r\n]*))?")
+MOUSE_Y = re.compile(r"Y=([-\d.]+)")
+COMMAND_LINE = re.compile(r"LogInit: Command Line: ([^\r\n]*)")
+EMULATION = re.compile(r"-PktEmulationProfile=(\w+)")
+# Printed when the engine applies -dpcvars; it has to happen before the renderer exists.
+PRECACHING_OFF = re.compile(r"Setting CommandLine Device Profile CVar: \[\[(r\.PSOPrecaching:0)\]\]")
+RHI_CREATED = re.compile(r"(Creating D3D1[12] RHI|Creating new Direct3DDevice)")
 CORRECTION = re.compile(r"\*\*\* Server: Error for .*? at Time=[\d.]+ is ([\d.]+)")
 POSSESSED = re.compile(r"Possessed: (\S+) \(id (-?\d+), controller (\S+), connection ([^)]*)\) -> (\S+) at (\S+)")
 
@@ -161,15 +179,73 @@ def at(rows, t):
     return best
 
 
-def check(results, name, passed, detail, measured=None):
-    results.append({"check": name, "status": "Pass" if passed else "Fail", "detail": detail, "measured": measured})
+def within(rows, start, end):
+    return [r for r in rows if start <= r.t <= end]
 
 
-def judge(run_dir, scenario, actor, net_emulation, focus_times):
+def ground_speed(row):
+    """The movement component's own velocity. Row.speed is the animation's copy of it."""
+    return math.hypot(row.vx, row.vy)
+
+
+def mesh_offset(row):
+    return (row.myaw - row.yaw + 180.0) % 360.0 - 180.0
+
+
+def turned_by(yaws):
+    """Summed frame by frame, so that a full turn counts as 360."""
+    return sum((b - a + 180.0) % 360.0 - 180.0 for a, b in zip(yaws, yaws[1:]))
+
+
+def missing(start, end, **streams):
+    """Why the traces cannot be judged from start to end, or None. Counts the samples on both sides too."""
+    problems = []
+    for label, rows in streams.items():
+        before, after = at(rows, start), next((r for r in rows if r.t >= end), None)
+        if before is None or after is None:
+            problems.append("%s: no sample %s the window" % (label, "before" if before is None else "after"))
+            continue
+        times = [r.t for r in rows if before.t <= r.t <= after.t]
+        gap, when = max(((b - a, a) for a, b in zip(times, times[1:])), default=(0.0, start))
+        if gap > MAX_SAMPLE_GAP_SEC:
+            problems.append("%s: no sample for %.3f s, %.3f s into the window" % (label, gap, when - start))
+    return "; ".join(problems) or None
+
+
+def check(results, name, passed, detail, measured=None, no_data=None):
+    result = {"check": name, "status": "Incomplete" if no_data else "Pass" if passed else "Fail", "detail": detail, "measured": measured}
+    if no_data:
+        result["missing"] = no_data
+    results.append(result)
+
+
+def check_conditions(results, logs, actor, net_emulation, precaching_disabled):
+    """What the clients really ran with, from their own logs."""
+    found, problems = {}, []
+    for client in ("A", "B"):
+        with open(logs[client], encoding="utf-8", errors="replace") as f:
+            text = f.read()
+        command, off, rhi = COMMAND_LINE.search(text), PRECACHING_OFF.search(text), RHI_CREATED.search(text)
+        emulation = EMULATION.search(command.group(1)) if command else None
+        found[client] = {"net_emulation": emulation.group(1) if emulation else None,
+                         "pso_precaching": "disabled" if off else "default", "rhi": rhi.group(1) if rhi else None}
+        if found[client]["net_emulation"] != (net_emulation if client == actor else "Off"):
+            problems.append("%s: network emulation" % client)
+        if bool(off) != precaching_disabled:
+            problems.append("%s: PSO precaching" % client)
+        if off and not (rhi and off.start() < rhi.start()):
+            problems.append("%s: PSO precaching was not disabled before the renderer was created" % client)
+    check(results, "run_conditions", not problems,
+          "both clients ran with PSO precaching %s, and only the actor with network emulation %s"
+          % ("disabled" if precaching_disabled else "at its default", net_emulation), {"clients": found, "problems": problems})
+
+
+def judge(run_dir, scenario, actor, net_emulation, focus_times, precaching_disabled=False):
     observer = "B" if actor == "A" else "A"
     logs = {name: "%s/%s.log" % (run_dir, name) for name in ("Server", "A", "B")}
     trace = {name: read_trace(path) for name, path in logs.items()}
     results = []
+    check_conditions(results, logs, actor, net_emulation, precaching_disabled)
 
     # Who is who: each client's own character is its autonomous proxy.
     players = {}
@@ -189,12 +265,21 @@ def judge(run_dir, scenario, actor, net_emulation, focus_times):
 
     inputs = read_lines(logs[actor], INPUT)
     if not inputs:
-        check(results, "input", False, "the actor's log has no INPUT lines", None)
+        check(results, "input", False, "the actor's log says when each input was played", None, "no INPUT lines")
         return results
     zero = float(inputs[0][0]) - float(inputs[0][1])          # platform seconds at script second 0
     move = MOVES.get(scenario)
     end = move["end"] if move else FOCUS_END
     T = lambda s: zero + s
+    presses = [float(i[0]) for i in inputs if i[2] == "press"]
+    releases = [float(i[0]) for i in inputs if i[2] == "release"]
+    switch = focus_times.get("switch_platform")
+    # When the last movement input really ended: the last key release, or in Focus the loss of the focus,
+    # which releases the held key inside the engine and so has no INPUT line.
+    if scenario == "Focus":
+        last_input, last_input_is = switch, "window focus switched"
+    else:
+        last_input, last_input_is = (releases[-1] if releases and releases[-1] > presses[-1] else None), "last key released"
 
     a_player, o_player = players[actor], players[observer]
     server_actor, server_observer = of(trace["Server"], a_player), of(trace["Server"], o_player)
@@ -202,43 +287,55 @@ def judge(run_dir, scenario, actor, net_emulation, focus_times):
     observer_sees_actor = of(trace[observer], a_player)
 
     # The player without input stays where the server put it, on every copy.
-    def still(rows, label):
-        window = [r for r in rows if T(-1.0) <= r.t <= T(end + SETTLE_SEC)]
-        if not window:
-            return label, None, None
-        moved = max(dist(r, window[0]) for r in window)
-        turned = max(angle_diff(r.yaw, window[0].yaw) for r in window)
-        return label, moved, turned
-    for label, moved, turned in [still(server_observer, "server"), still(observer_own, "observer's own client"),
-                                 still(of(trace[actor], o_player), "actor's client")]:
+    for label, rows in [("server", server_observer), ("observer's own client", observer_own),
+                        ("actor's client", of(trace[actor], o_player))]:
+        w = within(rows, T(-1.0), T(end + SETTLE_SEC))
+        moved = max((dist(r, w[0]) for r in w), default=None)
+        turned = max((angle_diff(r.yaw, w[0].yaw) for r in w), default=None)
         check(results, "independent:%s" % label,
-              moved is not None and moved < IDLE_POSITION_CM and turned < IDLE_YAW_DEG,
+              bool(w) and moved < IDLE_POSITION_CM and turned < IDLE_YAW_DEG,
               "the observer's character moves < %.1f cm and turns < %.1f deg while only the actor plays" % (IDLE_POSITION_CM, IDLE_YAW_DEG),
-              {"moved_cm": moved, "turned_deg": turned})
+              {"moved_cm": moved, "turned_deg": turned}, missing(T(-1.0), T(end + SETTLE_SEC), trace=rows))
+
+    # Back to idle: once the server has stopped the actor, the observer soon shows it standing, and it stays so.
+    def check_idle(name, released):
+        until = min([released + SETTLE_SEC] + [p for p in presses if p > released])
+        server_stop = next((r.t for r in server_actor if r.t >= released and ground_speed(r) < MOVING_CM_S), None)
+        idle = None if server_stop is None else next((r.t for r in observer_sees_actor if r.t >= server_stop and r.moving == 0), None)
+        again = 0 if idle is None else sum(1 for r in within(observer_sees_actor, idle, until) if r.moving != 0)
+        check(results, name, idle is not None and idle - server_stop <= STOP_TO_IDLE_SEC and again == 0,
+              "the observer shows the actor standing within %.1f s of the server stopping it, and until the next input" % STOP_TO_IDLE_SEC,
+              {"input_ended_script_s": round(released - zero, 3),
+               "server_stop_after_input_s": None if server_stop is None else round(server_stop - released, 3),
+               "observer_idle_after_server_s": None if idle is None else round(idle - server_stop, 3), "frames_moving_again": again},
+              missing(released, until, server=server_actor, observer=observer_sees_actor))
 
     if move:
         # Remote animation direction during each segment, from the observer's screen. The window starts
-        # 0.5 s after the press (the character has reached full speed) and is shifted by the delay the
-        # observer sees the server with.
+        # 0.5 s after the press (the character has reached full speed), later for the observer by the delay
+        # it sees the server with, and ends with the release: nobody can have seen the stop by then.
         shift = 0.25 if net_emulation != "Off" else 0.1
         for name, keys, press, release, expected in move["segments"]:
             if expected is None:
                 continue
-            window = lambda rows: [r for r in rows if T(press + 0.5 + shift) <= r.t <= T(release + shift) and r.moving == 1]
+            start, stop = T(press + 0.5), T(release)
             measured = {}
-            for label, rows in (("observer", observer_sees_actor), ("actor", actor_own), ("server", server_actor)):
-                w = window(rows)
+            for label, rows, begin in (("observer", observer_sees_actor, start + shift), ("actor", actor_own, start), ("server", server_actor, start)):
+                w = within(rows, begin, stop)
                 if w:
                     # Average angles via unit vectors, so that -179 and 179 average to 180.
                     mean = math.degrees(math.atan2(sum(math.sin(math.radians(r.dir)) for r in w), sum(math.cos(math.radians(r.dir)) for r in w)))
-                    measured[label] = {"dir": round(mean, 1), "speed": round(statistics.median(r.speed for r in w), 1), "frames": len(w)}
-            ok = "observer" in measured and angle_diff(measured["observer"]["dir"], expected) <= DIRECTION_TOLERANCE_DEG
-            check(results, "remote_direction:%s" % name, ok,
-                  "the observer's animation direction for %s is %g +- %g deg" % ("+".join(keys), expected, DIRECTION_TOLERANCE_DEG), measured)
+                    measured[label] = {"dir": round(mean, 1), "worst_deg": round(max(angle_diff(r.dir, expected) for r in w), 1),
+                                       "idle_frames": sum(1 for r in w if r.moving != 1),
+                                       "speed": round(statistics.median(ground_speed(r) for r in w), 1), "frames": len(w)}
+            seen = measured.get("observer")
+            check(results, "remote_direction:%s" % name,
+                  bool(seen) and seen["worst_deg"] <= DIRECTION_TOLERANCE_DEG and seen["idle_frames"] == 0,
+                  "in every frame the observer's animation moves, in direction %g +- %g deg for %s" % (expected, DIRECTION_TOLERANCE_DEG, "+".join(keys)),
+                  measured, missing(start + shift, stop, observer=observer_sees_actor))
 
             # Continuity on the observer's screen, frame by frame along the direction the server moves in.
-            sv = [r for r in server_actor if T(press + 0.5) <= r.t <= T(release)]
-            ob = [r for r in observer_sees_actor if T(press + 0.5 + shift) <= r.t <= T(release)]
+            sv, ob = within(server_actor, start, stop), within(observer_sees_actor, start + shift, stop)
             measured = None
             ok = False
             if len(sv) > 1 and len(ob) > 2:
@@ -253,77 +350,115 @@ def judge(run_dir, scenario, actor, net_emulation, focus_times):
                             "speed_median": round(statistics.median(speeds), 1), "speed_max": round(max(speeds), 1)}
             check(results, "remote_continuity:%s" % name, ok,
                   "at constant speed, no frame on the observer's screen shows the actor standing (< %g cm/s) or stepping back (> %g cm)"
-                  % (MOVING_CM_S, STEP_BACK_CM), measured)
+                  % (MOVING_CM_S, STEP_BACK_CM), measured,
+                  missing(start, stop, server=server_actor) or missing(start + shift, stop, observer=observer_sees_actor))
 
-        # Back to idle after stopping.
         for stop in move["stops"]:
-            server_stop = next((r.t for r in server_actor if r.t >= T(stop) and r.speed < MOVING_CM_S), None)
-            observer_idle = None
-            if server_stop is not None:
-                observer_idle = next((r.t for r in observer_sees_actor if r.t >= server_stop and r.moving == 0), None)
-            delay = None if observer_idle is None else observer_idle - server_stop
-            check(results, "idle_after_stop:%.1f" % stop, delay is not None and delay <= STOP_TO_IDLE_SEC,
-                  "the observer shows the actor standing within %.1f s of the server stopping it" % STOP_TO_IDLE_SEC,
-                  {"server_stop_after_release_s": None if server_stop is None else round(server_stop - T(stop), 3),
-                   "observer_idle_after_server_s": None if delay is None else round(delay, 3)})
+            released = next((t for t in releases if t >= T(stop) - 0.001), None)
+            if released is None:
+                check(results, "idle_after_stop:%.1f" % stop, False, "the actor's log has the key release", None, "no release after %.1f s" % stop)
+            else:
+                check_idle("idle_after_stop:%.1f" % stop, released)
 
-        # The turn the observer sees.
-        # Summed frame by frame, so that a full turn counts as 360.
+        # The turn the observer sees: the actor's body, and the mesh that is drawn.
         start, stop, degrees = move["turn"]
-        w = [r for r in observer_sees_actor if T(start - 0.2) <= r.t <= T(stop + 0.4)]
-        turned = sum((b.yaw - a.yaw + 180.0) % 360.0 - 180.0 for a, b in zip(w, w[1:])) if len(w) > 1 else None
-        check(results, "remote_turn", turned is not None and abs(turned - degrees) <= 5.0,
-              "the observer sees the actor turn %g deg to the right (+-5) while standing" % degrees,
-              {"turned_deg": None if turned is None else round(turned, 2)})
+        begin, finish = T(start - 0.2), T(stop + 0.4)
+        w = within(observer_sees_actor, begin, finish)
+        no_data = missing(begin, finish, observer=observer_sees_actor)
+        turned = turned_by([r.yaw for r in w]) if w else None
+        check(results, "remote_turn", turned is not None and abs(turned - degrees) <= TURN_TOLERANCE_DEG,
+              "the observer sees the actor turn %g deg to the right (+-%g) while standing" % (degrees, TURN_TOLERANCE_DEG),
+              {"turned_deg": None if turned is None else round(turned, 2)}, no_data)
 
-    if move and move["pitch_window"]:
-        # Looking up and down while walking forward: the server's copy keeps its heading and facing.
-        w = [r for r in server_actor if T(move["pitch_window"][0]) <= r.t <= T(move["pitch_window"][1]) and r.speed > 500]
-        pitches = [r.pitch for r in w if r.pitch is not None]
-        measured = None
-        ok = False
-        if w and pitches:
-            headings = [math.degrees(math.atan2(r.vy, r.vx)) for r in w]
-            heading_spread = max(angle_diff(h, headings[0]) for h in headings)
-            yaw_spread = max(angle_diff(r.yaw, w[0].yaw) for r in w)
-            pitch_range = max(pitches) - min(pitches)
-            ok = pitch_range >= PITCH_MIN_DEG and heading_spread <= PITCH_HEADING_DEG and yaw_spread <= PITCH_YAW_DEG
-            measured = {"control_pitch_range_deg": round(pitch_range, 2), "heading_spread_deg": round(heading_spread, 3),
-                        "yaw_spread_deg": round(yaw_spread, 3), "frames": len(w)}
+        # The mesh has a fixed offset to the actor; its owner's client, which does not smooth it, is the reference.
+        # A mesh that stands still or snaps at the end shows in the lag, even when the total is right.
+        own = [at(actor_own, t) for t in (begin, finish)]
+        measured, ok = None, False
+        if w and all(own):
+            turned = turned_by([r.myaw for r in w])
+            settled = [angle_diff(mesh_offset(seen), mesh_offset(o)) for seen, o in zip((w[0], w[-1]), own)]
+            lag = max(angle_diff(mesh_offset(r), mesh_offset(own[0])) for r in w)
+            allowed = degrees / (stop - start) * MESH_LAG_SEC
+            ok = abs(turned - degrees) <= TURN_TOLERANCE_DEG and max(settled) <= MESH_SETTLED_DEG and lag <= allowed
+            measured = {"mesh_turned_deg": round(turned, 2), "largest_lag_deg": round(lag, 2), "allowed_lag_deg": round(allowed, 2),
+                        "offset_error_before_after_deg": [round(v, 2) for v in settled], "owner_mesh_offset_deg": round(mesh_offset(own[0]), 2)}
+        check(results, "remote_mesh_turn", ok,
+              "the drawn mesh turns with the actor: %g deg (+-%g), never more than %g s behind, facing as on the owner's screen (+-%g) before and after"
+              % (degrees, TURN_TOLERANCE_DEG, MESH_LAG_SEC, MESH_SETTLED_DEG), measured,
+              no_data or missing(begin, finish, owner=actor_own))
+
+    if move and move["pitch"]:
+        # Looking up and down while walking forward: the server's copy keeps its heading, facing and speed
+        # from the first vertical mouse input until the key is released.
+        looks = [float(i[0]) for i in inputs if i[2] == "mouse" and MOUSE_Y.search(i[3] or "") and float(MOUSE_Y.search(i[3]).group(1)) != 0.0]
+        begin = looks[0] if looks else None
+        finish = next((t for t in releases if looks and t > looks[-1]), None)
+        measured, ok, no_data = None, False, "no vertical mouse input followed by a key release"
+        if begin is not None and finish is not None:
+            no_data = missing(begin - PITCH_BASELINE_SEC, finish, server=server_actor)
+            baseline, w = within(server_actor, begin - PITCH_BASELINE_SEC, begin), within(server_actor, begin, finish)
+            pitches = [r.pitch for r in w if r.pitch is not None]
+            if baseline and len(w) > 1 and pitches:
+                base = statistics.median(ground_speed(r) for r in baseline)
+                speeds = [ground_speed(r) for r in baseline + w]
+                # The distance covered, in case the velocity is kept while the character does not follow it.
+                covered = dist(w[0], w[-1]) / (w[-1].t - w[0].t)
+                headings = [math.degrees(math.atan2(r.vy, r.vx)) for r in w]
+                heading_spread = max(angle_diff(h, headings[0]) for h in headings)
+                yaw_spread = max(angle_diff(r.yaw, w[0].yaw) for r in w)
+                pitch_range = max(pitches) - min(pitches)
+                allowed = base * PITCH_SPEED_RATIO
+                ok = (base > MOVING_CM_S and max(abs(v - base) for v in speeds + [covered]) <= allowed
+                      and pitch_range >= PITCH_MIN_DEG and heading_spread <= PITCH_HEADING_DEG and yaw_spread <= PITCH_YAW_DEG)
+                measured = {"control_pitch_range_deg": round(pitch_range, 2), "heading_spread_deg": round(heading_spread, 3),
+                            "yaw_spread_deg": round(yaw_spread, 3), "speed_before": round(base, 1), "speed_min": round(min(speeds), 1),
+                            "speed_max": round(max(speeds), 1), "speed_from_distance": round(covered, 1), "frames": len(w)}
         check(results, "pitch_keeps_ground_movement", ok,
-              "looking up and down (>= %g deg of control pitch) while walking forward changes neither the heading (<= %g) nor the body yaw (<= %g)"
-              % (PITCH_MIN_DEG, PITCH_HEADING_DEG, PITCH_YAW_DEG), measured)
+              "looking up and down (>= %g deg of control pitch) while walking forward changes neither the heading (<= %g) nor the body yaw (<= %g) nor the speed (<= %g%%)"
+              % (PITCH_MIN_DEG, PITCH_HEADING_DEG, PITCH_YAW_DEG, 100 * PITCH_SPEED_RATIO), measured, no_data)
 
     if scenario == "Focus":
-        switch = focus_times.get("switch_platform")
         foreground_ok = all(focus_times.get(k) for k in ("actor_foreground_before", "observer_foreground_after", "observer_foreground_at_end"))
         stop = None
         drift = None
         if switch is not None:
-            stop = next((r.t for r in server_actor if r.t >= switch and r.speed < MOVING_CM_S), None)
+            stop = next((r.t for r in server_actor if r.t >= switch and ground_speed(r) < MOVING_CM_S), None)
             later = [r for r in server_actor if switch + FOCUS_STOP_SEC <= r.t <= T(FOCUS_END)]
             drift = max(dist(r, later[0]) for r in later) if later else None
-        moving_before = any(r.speed > 300 for r in server_actor if T(0.5) <= r.t <= T(FOCUS_SWITCH))
+        moving_before = any(ground_speed(r) > 300 for r in server_actor if T(0.5) <= r.t <= T(FOCUS_SWITCH))
         delay = None if (stop is None or switch is None) else stop - switch
         check(results, "focus_release", bool(foreground_ok) and moving_before and delay is not None and delay <= FOCUS_STOP_SEC
               and drift is not None and drift < IDLE_POSITION_CM,
               "while W is held, losing the window focus stops the character within %.1f s and it stays stopped" % FOCUS_STOP_SEC,
               {"foreground": focus_times, "moving_before_switch": moving_before,
-               "stop_after_switch_s": None if delay is None else round(delay, 3), "drift_after_stop_cm": drift})
+               "stop_after_switch_s": None if delay is None else round(delay, 3), "drift_after_stop_cm": drift},
+              "no focus switch time" if switch is None else missing(switch, T(FOCUS_END), server=server_actor))
+        if switch is not None:
+            check_idle("idle_after_focus_loss", switch)
 
-    # Everyone agrees once the actor has stood still for a second.
-    t_final = T(end + SETTLE_SEC)
-    s, a, o = at(server_actor, t_final), at(actor_own, t_final), at(observer_sees_actor, t_final)
-    if s and a and o:
-        pos = max(dist(s, a), dist(s, o))
-        mesh = math.hypot(o.mx - s.mx, o.my - s.my)
-        yaw = max(angle_diff(s.yaw, a.yaw), angle_diff(s.yaw, o.yaw))
-        check(results, "final_state", pos < FINAL_POSITION_CM and mesh < FINAL_POSITION_CM and yaw < FINAL_YAW_DEG,
-              "%.0f s after the last input, server, actor and observer agree within %.0f cm and %.0f deg (mesh included)" % (SETTLE_SEC, FINAL_POSITION_CM, FINAL_YAW_DEG),
-              {"position_cm": round(pos, 2), "observer_mesh_cm": round(mesh, 2), "yaw_deg": round(yaw, 3),
-               "server": [round(s.x, 1), round(s.y, 1), round(s.yaw, 2)]})
+    # Everyone agrees one second after the last movement input ended, and still does when the run is over.
+    def check_agreement(name, reference, reference_is, t):
+        streams = {"server": server_actor, "actor": actor_own, "observer": observer_sees_actor}
+        samples = {label: at(rows, t) for label, rows in streams.items()}
+        s, a, o = samples["server"], samples["actor"], samples["observer"]
+        measured, ok = None, False
+        if s and a and o:
+            pos = max(dist(s, a), dist(s, o))
+            mesh = math.hypot(o.mx - s.mx, o.my - s.my)
+            yaw = max(angle_diff(s.yaw, a.yaw), angle_diff(s.yaw, o.yaw), angle_diff(s.myaw, o.myaw))
+            ok = pos < FINAL_POSITION_CM and mesh < FINAL_POSITION_CM and yaw < FINAL_YAW_DEG
+            measured = {"reference": reference_is, "reference_script_s": round(reference - zero, 3), "compared_script_s": round(t - zero, 3),
+                        "sample_age_s": {label: round(t - r.t, 4) for label, r in samples.items()},
+                        "position_cm": round(pos, 2), "observer_mesh_cm": round(mesh, 2), "yaw_deg": round(yaw, 3),
+                        "server": [round(s.x, 1), round(s.y, 1), round(s.yaw, 2)]}
+        check(results, name, ok, "%.0f s after the reference, server, actor and observer agree within %.0f cm and %.0f deg (mesh included)"
+              % (SETTLE_SEC, FINAL_POSITION_CM, FINAL_YAW_DEG), measured, missing(t, t, **streams))
+
+    if last_input is None:
+        check(results, "final_state", False, "server, actor and observer agree after the last input", None, "no end of the last movement input")
     else:
-        check(results, "final_state", False, "no trace at the final time on every process", None)
+        check_agreement("final_state", last_input, last_input_is, last_input + SETTLE_SEC)
+    check_agreement("final_state_at_end", T(end), "end of the input script", T(end + SETTLE_SEC))
 
     # Local response: the actor's own client moves before the server has seen the input.
     first_press = next((float(i[0]) for i in inputs if i[2] == "press"), None)
@@ -340,7 +475,8 @@ def judge(run_dir, scenario, actor, net_emulation, focus_times):
         check(results, "local_response", ok,
               "the actor's client moves within one frame of the key press, before the server's copy moves",
               {"actor_client_s": None if c is None else round(c - first_press, 4), "server_s": None if sv is None else round(sv - first_press, 4),
-               "observer_s": None if ob is None else round(ob - first_press, 4), "actor_frame_s": round(frame, 4)})
+               "observer_s": None if ob is None else round(ob - first_press, 4), "actor_frame_s": round(frame, 4)},
+              missing(first_press, sv or first_press, server=server_actor) or missing(first_press, c or first_press, actor=actor_own))
 
     # Informational: movement corrections the server sent (p.NetShowCorrections on the server).
     errors = [float(g[0]) for g in read_lines(logs["Server"], CORRECTION)]
@@ -374,6 +510,7 @@ def main():
     j.add_argument("--actor", choices=["A", "B"], required=True)
     j.add_argument("--net-emulation", default="Off")
     j.add_argument("--focus-file", default="", help="JSON written by TestPlay.ps1 for the Focus scenario")
+    j.add_argument("--pso-precaching-disabled", action="store_true", help="the clients were started with -DisablePsoPrecaching")
     args = parser.parse_args()
 
     if args.command == "script":
@@ -387,14 +524,17 @@ def main():
                 focus = json.load(f) or {}
         except FileNotFoundError:
             pass
-    results = judge(args.dir, args.scenario, args.actor, args.net_emulation, focus)
+    results = judge(args.dir, args.scenario, args.actor, args.net_emulation, focus, args.pso_precaching_disabled)
     with open("%s/Judgment.json" % args.dir, "w", encoding="utf-8") as f:
         json.dump(results, f, indent=1)
-    failed = [r for r in results if r["status"] == "Fail"]
+    statuses = {r["status"] for r in results}
     for r in results:
         print("[%s] %s: %s\n    %s" % (r["status"].upper(), r["check"], r["detail"], json.dumps(r["measured"])))
-    print("Result: %s" % ("FAIL" if failed else "PASS"))
-    return 1 if failed else 0
+        if "missing" in r:
+            print("    missing: %s" % r["missing"])
+    outcome, code = ("FAIL", 1) if "Fail" in statuses else ("INCOMPLETE", 2) if "Incomplete" in statuses else ("PASS", 0)
+    print("Result: %s" % outcome)
+    return code
 
 
 if __name__ == "__main__":

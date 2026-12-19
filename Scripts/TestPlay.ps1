@@ -7,7 +7,9 @@
     input script into its game viewport (FINALS_INPUT_SCRIPT); the input then takes the same path as a
     keyboard and mouse would. The other client observes. All three processes log every character once per
     frame (Finals.Trace.Movement), and TestPlay.py compares what the server, the actor and the observer
-    saw. The run directory gets the logs, the input script, Both.mp4 and Judgment.json.
+    saw. The run directory gets the logs, the input script, Both.mp4, Run.json (the conditions and the
+    package) and Judgment.json. The exit code is 0 for a pass, 1 for a failure and 2 when the logs do not
+    hold enough samples to judge.
 
     Needs a Development package: the input driver and the trace are not built in Shipping.
 
@@ -23,6 +25,7 @@
     ./Scripts/TestPlay.ps1 -Actor B
     ./Scripts/TestPlay.ps1 -NetEmulation Average
     ./Scripts/TestPlay.ps1 -Scenario Focus
+    ./Scripts/TestPlay.ps1 -DisablePsoPrecaching
 #>
 [CmdletBinding()]
 param(
@@ -31,7 +34,9 @@ param(
     [ValidateSet('A', 'B')][string]$Actor = 'A',
     # Network emulation for the actor's client only. The server and the observer run without.
     [ValidateSet('Off', 'Good', 'Average', 'Bad')][string]$NetEmulation = 'Off',
-    # Default: Saved\TestPlay\<time>-<Scenario>-<Actor>-<NetEmulation>
+    # Starts both clients with PSO precaching disabled; see StartClient.ps1.
+    [switch]$DisablePsoPrecaching,
+    # Default: Saved\TestPlay\<time>-<Scenario>-<Actor>-<NetEmulation>[-NoPsoPrecaching]
     [string]$OutDir,
     [switch]$NoRecord,
     # Size of each client window. The two windows are placed side by side.
@@ -49,10 +54,21 @@ $ProjectRoot = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $ProjectFile = Join-Path $ProjectRoot 'Finals.uproject'
 $Observer = if ($Actor -eq 'A') { 'B' } else { 'A' }
 if (-not $OutDir) {
-    $OutDir = Join-Path $ProjectRoot ("Saved\TestPlay\{0}-{1}-{2}-{3}" -f (Get-Date -Format 'yyyyMMdd-HHmmss'), $Scenario, $Actor, $NetEmulation)
+    $OutDir = Join-Path $ProjectRoot ("Saved\TestPlay\{0}-{1}-{2}-{3}{4}" -f (Get-Date -Format 'yyyyMMdd-HHmmss'), $Scenario, $Actor, $NetEmulation,
+        $(if ($DisablePsoPrecaching) { '-NoPsoPrecaching' }))
 }
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
 $OutDir = (Resolve-Path $OutDir).Path
+
+# Written first, so that a run that hangs or fails to start can still be told apart.
+$package = @{}
+foreach ($role in 'Server', 'Client') {
+    $info = Join-Path $ProjectRoot "Saved\Packages\$role\PackageInfo.txt"
+    $package[$role] = if (Test-Path -LiteralPath $info) { @(Get-Content -LiteralPath $info | ForEach-Object { "$_" }) } else { @() }
+}
+[ordered]@{ Scenario = $Scenario; Actor = $Actor; NetEmulation = $NetEmulation; PsoPrecachingDisabled = [bool]$DisablePsoPrecaching
+    StartedAt = (Get-Date).ToString('o'); Package = $package } |
+    ConvertTo-Json -Depth 4 | Set-Content -LiteralPath (Join-Path $OutDir 'Run.json') -Encoding UTF8
 
 # The engine's own Python runs TestPlay.py, so nothing has to be installed.
 $association = (Get-Content -LiteralPath $ProjectFile -Raw | ConvertFrom-Json).EngineAssociation
@@ -99,6 +115,8 @@ function Get-ClientArea([Diagnostics.Process]$Process) {
 # Gives a window the keyboard focus, as clicking on it would. Windows lets only the foreground thread
 # move the foreground, so this thread shares input state with it for the call. No key is sent: a key
 # event would reach the game window that has the focus.
+# Returns the process that has the focus afterwards. Windows hands it over asynchronously and reports no
+# foreground window meanwhile (10-25 ms seen), so this waits for the handover, at most 0.5 s.
 function Set-Foreground([IntPtr]$Handle) {
     $pid0 = [uint32]0
     $foregroundThread = [FinalsWindow]::GetWindowThreadProcessId([FinalsWindow]::GetForegroundWindow(), [ref]$pid0)
@@ -111,6 +129,10 @@ function Set-Foreground([IntPtr]$Handle) {
     finally {
         if ($attached) { [void][FinalsWindow]::AttachThreadInput($thisThread, $foregroundThread, $false) }
     }
+    $target = [uint32]0
+    [void][FinalsWindow]::GetWindowThreadProcessId($Handle, [ref]$target)
+    $wait = [Diagnostics.Stopwatch]::StartNew()
+    while ((Get-ForegroundProcessId) -ne $target -and $wait.ElapsedMilliseconds -lt 500) { Start-Sleep -Milliseconds 5 }
     Get-ForegroundProcessId
 }
 
@@ -143,7 +165,8 @@ try {
         $env:FINALS_INPUT_SCRIPT = if ($isActor) { $inputScript } else { $null }
         $clients[$name] = & (Join-Path $PSScriptRoot 'StartClient.ps1') -Address "127.0.0.1:$Port" -Name $name `
             -NetEmulation $(if ($isActor) { $NetEmulation } else { 'Off' }) -LogPath (Join-Path $OutDir "$name.log") `
-            -ResX $ResX -ResY $ResY -WinX $(if ($name -eq 'A') { 0 } else { $ResX }) -WinY 60 -ExecCmds $trace
+            -ResX $ResX -ResY $ResY -WinX $(if ($name -eq 'A') { 0 } else { $ResX }) -WinY 60 -ExecCmds $trace `
+            -DisablePsoPrecaching:$DisablePsoPrecaching
         $env:FINALS_INPUT_SCRIPT = $null
         $started += $clients[$name]
     }
@@ -198,7 +221,10 @@ finally {
     if ($ffmpeg -and -not $ffmpeg.HasExited) { $ffmpeg.Kill() }
 }
 
-& $python $judge judge --dir $OutDir --scenario $Scenario --actor $Actor --net-emulation $NetEmulation --focus-file (Join-Path $OutDir 'Focus.json')
+$judgeArgs = @('--dir', $OutDir, '--scenario', $Scenario, '--actor', $Actor, '--net-emulation', $NetEmulation,
+    '--focus-file', (Join-Path $OutDir 'Focus.json'))
+if ($DisablePsoPrecaching) { $judgeArgs += '--pso-precaching-disabled' }
+& $python $judge judge @judgeArgs
 $exitCode = $LASTEXITCODE
 Write-Host "Run directory: $OutDir"
 exit $exitCode
