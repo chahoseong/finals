@@ -18,7 +18,7 @@
              degrees with the mouse, walks forward, then forward-right, and stops.
       Close  The actor moves along the four diagonals in front of the observer, and turns around once close
              to the observer's camera to show the rifle from every side.
-      Focus  The actor holds W, then the observer's window takes the keyboard focus.
+      Focus  The actor holds W, and while it runs the observer's window takes the keyboard focus.
 
 .EXAMPLE
     ./Scripts/TestPlay.ps1
@@ -205,7 +205,9 @@ try {
         # The actor's window has the focus while W goes down, then the observer's window takes it.
         Wait-ScriptTime -1.0
         $focus.actor_foreground_before = (Set-Foreground $areas[$Actor].Handle) -eq $clients[$Actor].Id
-        Wait-ScriptTime 1.5
+        # The actor runs into the observer's character at about 1.4 s. The switch has to come more than
+        # FOCUS_STOP_SEC (0.5 s) before that: otherwise a key that stays down would look released.
+        Wait-ScriptTime 0.7
         $focus.switch_platform = Get-PlatformSeconds
         $focus.observer_foreground_after = (Set-Foreground $areas[$Observer].Handle) -eq $clients[$Observer].Id
         Wait-ScriptTime 4.5
