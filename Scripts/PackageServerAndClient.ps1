@@ -7,7 +7,7 @@
     StartClient.ps1 look for it:
         Saved\Packages\Server\WindowsServer\...   (FinalsServer)
         Saved\Packages\Client\WindowsClient\...   (FinalsClient)
-    Only the default map, /Game/Maps/L_Default, is cooked.
+    Only the default map, /Game/Finals/Maps/L_Default, is cooked.
 
     Each package gets a PackageInfo.txt with the commit it was built from and whether the working tree had
     uncommitted changes, so a test run can name the code it tested.
@@ -56,6 +56,22 @@ if ($running) {
 
 $commit = (git -C $ProjectRoot rev-parse HEAD 2>$null)
 $dirty = [bool](git -C $ProjectRoot status --porcelain 2>$null)
+# Fingerprint of the uncommitted changes, so that two packages built from the same commit can be told apart:
+# the diff against HEAD plus the content of every untracked file that is not ignored. Empty when clean.
+function Get-WorkingTreeHash {
+    $sha = [Security.Cryptography.SHA256]::Create()
+    $stream = New-Object IO.MemoryStream
+    $diff = [Text.Encoding]::UTF8.GetBytes(((git -C $ProjectRoot diff HEAD --binary 2>$null) -join "`n"))
+    $stream.Write($diff, 0, $diff.Length)
+    foreach ($file in (git -C $ProjectRoot ls-files --others --exclude-standard 2>$null)) {
+        $name = [Text.Encoding]::UTF8.GetBytes("`n$file`n")
+        $stream.Write($name, 0, $name.Length)
+        $bytes = [IO.File]::ReadAllBytes((Join-Path $ProjectRoot $file))
+        $stream.Write($bytes, 0, $bytes.Length)
+    }
+    -join ($sha.ComputeHash($stream.ToArray()) | ForEach-Object { $_.ToString('x2') })
+}
+$workingTreeHash = if ($dirty) { Get-WorkingTreeHash } else { '' }
 
 $failed = @()
 foreach ($role in $Target) {
@@ -63,7 +79,7 @@ foreach ($role in $Target) {
     $targetArgs = if ($role -eq 'Server') { @('-target=FinalsServer', '-serverconfig=Development') }
                   else { @('-target=FinalsClient', '-clientconfig=Development') }
     $uatArgs = @('BuildCookRun', "-project=$ProjectFile", '-platform=Win64') + $targetArgs + @(
-        '-build', '-cook', '-MapsToCook=/Game/Maps/L_Default', '-stage', '-pak', '-iostore', '-package',
+        '-build', '-cook', '-MapsToCook=/Game/Finals/Maps/L_Default', '-stage', '-pak', '-iostore', '-package',
         '-archive', "-archivedirectory=$archive", '-nodebuginfo', '-unattended', '-utf8output'
     )
 
@@ -79,6 +95,7 @@ foreach ($role in $Target) {
         "Target=Finals$role Development Win64"
         "Commit=$commit"
         "UncommittedChanges=$dirty"
+        "WorkingTreeHash=$workingTreeHash"
         "PackagedAt=$((Get-Date).ToString('o'))"
         "Engine=$EngineDir"
     ) | Set-Content -LiteralPath (Join-Path $archive 'PackageInfo.txt') -Encoding ASCII
