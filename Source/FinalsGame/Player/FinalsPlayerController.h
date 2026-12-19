@@ -9,6 +9,7 @@
 
 class UInputAction;
 class UInputMappingContext;
+class UUserWidget;
 struct FInputActionValue;
 
 /**
@@ -26,6 +27,7 @@ class AFinalsPlayerController : public APlayerController
 protected:
 	virtual void BeginPlay() override;
 	virtual void SetupInputComponent() override;
+	virtual void PostProcessInput(const float DeltaTime, const bool bGamePaused) override;
 
 	void Move(const FInputActionValue& Value);
 	void Look(const FInputActionValue& Value);
@@ -40,4 +42,16 @@ protected:
 	/** 2D axis. X: turn right (+), Y: look up (+). */
 	UPROPERTY(EditDefaultsOnly, Category = "Input")
 	TObjectPtr<UInputAction> LookAction;
+
+	/** Button, held to aim. */
+	UPROPERTY(EditDefaultsOnly, Category = "Input")
+	TObjectPtr<UInputAction> AimAction;
+
+	/** Shown to the local player for as long as the controller exists. */
+	UPROPERTY(EditDefaultsOnly, Category = "UI")
+	TSubclassOf<UUserWidget> CrosshairClass;
+
+private:
+	UPROPERTY(Transient)
+	TObjectPtr<UUserWidget> Crosshair;
 };

@@ -19,6 +19,9 @@
       Close  The actor moves along the four diagonals in front of the observer, and turns around once close
              to the observer's camera to show the rifle from every side.
       Focus  The actor holds W, and while it runs the observer's window takes the keyboard focus.
+      Aim    The actor aims standing still, in all eight directions while running, with quick clicks, and
+             together with changes of direction.
+      AimFocus  The actor runs and aims, loses the keyboard focus, gets it back and does both again.
 
 .EXAMPLE
     ./Scripts/TestPlay.ps1
@@ -26,16 +29,19 @@
     ./Scripts/TestPlay.ps1 -NetEmulation Average
     ./Scripts/TestPlay.ps1 -Scenario Focus
     ./Scripts/TestPlay.ps1 -DisablePsoPrecaching
+    ./Scripts/TestPlay.ps1 -Scenario Aim -ForceCorrections 0.2
 #>
 [CmdletBinding()]
 param(
-    [ValidateSet('Demo', 'Close', 'Focus')][string]$Scenario = 'Demo',
+    [ValidateSet('Demo', 'Close', 'Focus', 'Aim', 'AimFocus')][string]$Scenario = 'Demo',
     # The client that plays the input. The other one observes.
     [ValidateSet('A', 'B')][string]$Actor = 'A',
     # Network emulation for the actor's client only. The server and the observer run without.
     [ValidateSet('Off', 'Good', 'Average', 'Bad')][string]$NetEmulation = 'Off',
     # Starts both clients with PSO precaching disabled; see StartClient.ps1.
     [switch]$DisablePsoPrecaching,
+    # Share of the moves the server corrects although they are right, so that the client has to replay.
+    [ValidateRange(0, 1)][double]$ForceCorrections = 0,
     # Default: Saved\TestPlay\<time>-<Scenario>-<Actor>-<NetEmulation>[-NoPsoPrecaching]
     [string]$OutDir,
     [switch]$NoRecord,
@@ -66,7 +72,7 @@ foreach ($role in 'Server', 'Client') {
     $info = Join-Path $ProjectRoot "Saved\Packages\$role\PackageInfo.txt"
     $package[$role] = if (Test-Path -LiteralPath $info) { @(Get-Content -LiteralPath $info | ForEach-Object { "$_" }) } else { @() }
 }
-[ordered]@{ Scenario = $Scenario; Actor = $Actor; NetEmulation = $NetEmulation; PsoPrecachingDisabled = [bool]$DisablePsoPrecaching
+[ordered]@{ Scenario = $Scenario; Actor = $Actor; NetEmulation = $NetEmulation; PsoPrecachingDisabled = [bool]$DisablePsoPrecaching; ForceCorrections = $ForceCorrections
     StartedAt = (Get-Date).ToString('o'); Package = $package } |
     ConvertTo-Json -Depth 4 | Set-Content -LiteralPath (Join-Path $OutDir 'Run.json') -Encoding UTF8
 
@@ -148,7 +154,7 @@ $exitCode = 1
 try {
     $trace = 'Finals.Trace.Movement 1'
     $started += & (Join-Path $PSScriptRoot 'StartServer.ps1') -Port $Port -LogPath (Join-Path $OutDir 'Server.log') `
-        -ExecCmds $trace, 'p.NetShowCorrections 1'
+        -ExecCmds $trace, 'p.NetShowCorrections 1', "p.NetForceClientAdjustmentPercent $($ForceCorrections.ToString([cultureinfo]::InvariantCulture))"
     $serverLog = Join-Path $OutDir 'Server.log'
     $listening = Wait-FinalsJudgment -TimeoutSec 60 -Process $started[0] -Judge {
         Test-FinalsServerListening -ServerLog (Read-FinalsLog -Path $serverLog) -Port $Port }
@@ -165,7 +171,8 @@ try {
         $env:FINALS_INPUT_SCRIPT = if ($isActor) { $inputScript } else { $null }
         $clients[$name] = & (Join-Path $PSScriptRoot 'StartClient.ps1') -Address "127.0.0.1:$Port" -Name $name `
             -NetEmulation $(if ($isActor) { $NetEmulation } else { 'Off' }) -LogPath (Join-Path $OutDir "$name.log") `
-            -ResX $ResX -ResY $ResY -WinX $(if ($name -eq 'A') { 0 } else { $ResX }) -WinY 60 -ExecCmds $trace `
+            -ResX $ResX -ResY $ResY -WinX $(if ($name -eq 'A') { 0 } else { $ResX }) -WinY 60 `
+            -ExecCmds $(if ($ForceCorrections) { $trace, 'log LogNetPlayerMovement Verbose' } else { $trace }) `
             -DisablePsoPrecaching:$DisablePsoPrecaching
         $env:FINALS_INPUT_SCRIPT = $null
         $started += $clients[$name]
@@ -179,7 +186,7 @@ try {
     } while ($joined -lt 2 -and (Get-Date) -lt $deadline)
     if ($joined -lt 2) { throw "Only $joined of 2 players joined within $StartDelaySec s. Raise -StartDelaySec." }
 
-    $endSec = if ($Scenario -eq 'Focus') { 5.0 } else { 16.0 }
+    $endSec = @{ Focus = 5.0; Aim = 39.0; AimFocus = 6.0 }[$Scenario] ?? 16.0
     $areas = @{ A = Get-ClientArea $clients['A']; B = Get-ClientArea $clients['B'] }
     if ($record -and $areas['A'] -and $areas['B']) {
         # One video with both screens: the union of the two client areas, nothing else of the desktop.
@@ -213,6 +220,17 @@ try {
         Wait-ScriptTime 4.5
         $focus.observer_foreground_at_end = (Get-ForegroundProcessId) -eq $clients[$Observer].Id
     }
+    if ($Scenario -eq 'AimFocus') {
+        # The actor, 8 m from the other character, would run into it at about 2.3 s.
+        Wait-ScriptTime -1.0
+        $focus.actor_foreground_before = (Set-Foreground $areas[$Actor].Handle) -eq $clients[$Actor].Id
+        Wait-ScriptTime 1.2
+        $focus.switch_platform = Get-PlatformSeconds
+        $focus.observer_foreground_after = (Set-Foreground $areas[$Observer].Handle) -eq $clients[$Observer].Id
+        Wait-ScriptTime 3.0
+        $focus.back_platform = Get-PlatformSeconds
+        $focus.actor_foreground_again = (Set-Foreground $areas[$Actor].Handle) -eq $clients[$Actor].Id
+    }
     Wait-ScriptTime ($endSec + 2.5)
     if ($ffmpeg) { [void]$ffmpeg.WaitForExit(15000) }
     $focus | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $OutDir 'Focus.json') -Encoding UTF8
@@ -226,6 +244,7 @@ finally {
 $judgeArgs = @('--dir', $OutDir, '--scenario', $Scenario, '--actor', $Actor, '--net-emulation', $NetEmulation,
     '--focus-file', (Join-Path $OutDir 'Focus.json'))
 if ($DisablePsoPrecaching) { $judgeArgs += '--pso-precaching-disabled' }
+if ($ForceCorrections) { $judgeArgs += '--forced-corrections', $ForceCorrections.ToString([cultureinfo]::InvariantCulture) }
 & $python $judge judge @judgeArgs
 $exitCode = $LASTEXITCODE
 Write-Host "Run directory: $OutDir"

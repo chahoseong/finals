@@ -3,6 +3,8 @@
 
 #include "Player/FinalsPlayerController.h"
 
+#include "Blueprint/UserWidget.h"
+#include "Character/FinalsCharacter.h"
 #include "EnhancedInputComponent.h"
 #include "EnhancedInputSubsystems.h"
 #include "Engine/LocalPlayer.h"
@@ -31,6 +33,11 @@ void AFinalsPlayerController::BeginPlay()
 			UE_LOG(LogFinalsPlayerController, Error, TEXT("%s has no DefaultMappingContext; the player cannot move."), *GetClass()->GetName());
 		}
 	}
+	if (CrosshairClass)
+	{
+		Crosshair = CreateWidget<UUserWidget>(this, CrosshairClass);
+		Crosshair->AddToPlayerScreen();
+	}
 }
 
 void AFinalsPlayerController::SetupInputComponent()
@@ -47,6 +54,24 @@ void AFinalsPlayerController::SetupInputComponent()
 		{
 			Input->BindAction(LookAction, ETriggerEvent::Triggered, this, &ThisClass::Look);
 		}
+		if (AimAction)
+		{
+			Input->BindActionValue(AimAction);
+		}
+	}
+}
+
+void AFinalsPlayerController::PostProcessInput(const float DeltaTime, const bool bGamePaused)
+{
+	Super::PostProcessInput(DeltaTime, bGamePaused);
+
+	// Aiming lasts as long as the button is down, so this copies the button's state every frame instead of
+	// reacting to presses and releases. There is no release to miss when the window loses the focus (the
+	// engine then clears all keys) or the player gets another character while holding the button.
+	const UEnhancedInputComponent* Input = Cast<UEnhancedInputComponent>(InputComponent);
+	if (AFinalsCharacter* FinalsCharacter = GetPawn<AFinalsCharacter>(); Input && AimAction && FinalsCharacter)
+	{
+		FinalsCharacter->SetWantsToAim(Input->GetBoundActionValue(AimAction).Get<bool>());
 	}
 }
 
