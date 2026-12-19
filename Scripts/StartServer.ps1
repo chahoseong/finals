@@ -11,11 +11,14 @@
 .EXAMPLE
     ./Scripts/StartServer.ps1
     ./Scripts/StartServer.ps1 -Port 7778
+    ./Scripts/StartServer.ps1 -ExecCmds 'Finals.Trace.Movement 1'
 #>
 param(
     [ValidateRange(1, 65535)][int]$Port = 7777,
     # New .log file. Default: Saved\Logs\Local\<time>_<id>\Server.log
-    [string]$LogPath
+    [string]$LogPath,
+    # Console commands to run at startup. Commands cannot contain commas or double quotes.
+    [ValidatePattern('^[^",]+$')][string[]]$ExecCmds
 )
 
 $ErrorActionPreference = 'Stop'
@@ -28,9 +31,9 @@ if (-not $LogPath) { $LogPath = Join-Path (New-FinalsLogDirectory -Folder 'Local
 $LogPath = Resolve-FinalsLogPath -Path $LogPath
 
 Write-Host "Starting server on 127.0.0.1:$Port (log: $LogPath)"
-$process = Start-Process $exe -PassThru -ArgumentList @(
-    '-log', '-MULTIHOME=127.0.0.1', "-port=$Port", "-abslog=`"$LogPath`""
-)
+$arguments = @('-log', '-MULTIHOME=127.0.0.1', "-port=$Port", "-abslog=`"$LogPath`"")
+if ($ExecCmds) { $arguments += "-ExecCmds=`"$($ExecCmds -join ',')`"" }
+$process = Start-Process $exe -PassThru -ArgumentList $arguments
 # Opens the handle now; without it ExitCode is not available after the process has exited.
 $null = $process.Handle
 $process

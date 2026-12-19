@@ -20,6 +20,9 @@ param(
     [string]$LogPath,
     [int]$ResX = 1280,
     [int]$ResY = 720,
+    # Window position on the desktop. Default: chosen by Windows.
+    [int]$WinX = -1,
+    [int]$WinY = -1,
     # Console commands to run at startup. Commands cannot contain commas or double quotes.
     [ValidatePattern('^[^",]+$')][string[]]$ExecCmds
 )
@@ -36,6 +39,7 @@ $arguments = @(
     $Address, '-windowed', "-ResX=$ResX", "-ResY=$ResY",
     "-PktEmulationProfile=$NetEmulation", "-abslog=`"$LogPath`""
 )
+if ($WinX -ge 0 -and $WinY -ge 0) { $arguments += "-WinX=$WinX", "-WinY=$WinY" }
 if ($ExecCmds) { $arguments += "-ExecCmds=`"$($ExecCmds -join ',')`"" }
 
 Write-Host "Starting client '$Name' -> $Address, NetEmulation=$NetEmulation (log: $LogPath)"
