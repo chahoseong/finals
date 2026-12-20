@@ -27,11 +27,11 @@ void UFinalsSpringArmComponent::UpdateDesiredArmLocation(bool bDoTrace, bool bDo
 
 	// A little wider at the shoulder, so that the way back does not start out touching a wall beside it.
 	const float Radius = GetProbeRadius();
-	UpdateReach(ShoulderReach, ToShoulder.Size(), SweepDistance(Pivot, Pivot + ToShoulder, Radius + 1.f), ToShoulder.Size(), DeltaTime);
+	UpdateReach(ShoulderReach, ToShoulder.Size(), SweepDistance(Pivot, Pivot + ToShoulder, Radius + 1.f), {}, DeltaTime);
 	const FVector Shoulder = Pivot + ShoulderDirection * ShoulderReach.Length;
 
 	UpdateReach(BackReach, TargetArmLength, SweepDistance(Shoulder, Shoulder + Back * TargetArmLength, Radius),
-		GetFreeSoon(Pivot, PreviousDesiredRot, Radius, DeltaTime), DeltaTime);
+		LookAhead(Pivot, PreviousDesiredRot, Radius, DeltaTime), DeltaTime);
 
 	bIsCameraFixed = ShoulderReach.bCutShort || BackReach.bCutShort;
 	if (bIsCameraFixed)
@@ -42,28 +42,36 @@ void UFinalsSpringArmComponent::UpdateDesiredArmLocation(bool bDoTrace, bool bDo
 	}
 }
 
-void UFinalsSpringArmComponent::UpdateReach(FReach& Reach, double Wanted, double Free, double FreeSoon, double DeltaTime) const
+void UFinalsSpringArmComponent::UpdateReach(FReach& Reach, double Wanted, double Free, const FLookAhead& Ahead, double DeltaTime) const
 {
 	const double Limit = FMath::Min(Wanted, Free);
-	const double Goal = FMath::Min(Limit, FreeSoon);
-
-	if (!Reach.bCutShort || Reach.Length > Limit)
+	double Goal = Limit;
+	for (const FFreeSoon& Soon : Ahead)
 	{
-		Reach.Length = Limit;
-		Reach.Speed = FMath::Min(Reach.Speed, 0.0);
+		Goal = FMath::Min(Goal, Soon.Length);
+	}
+
+	if (!Reach.bCutShort)
+	{
+		Reach.Length = Wanted;
 	}
 
 	if (Reach.Length >= Goal)
 	{
 		Reach.ClearTime = 0.0;
-		Reach.Speed = FMath::Min(Reach.Speed, 0.0);
-		Ease(Reach, Goal, LookAheadSpeed, DeltaTime);
+		Reach.Speed = 0.0;
+		// Spreads the way evenly over the frames that are left, this one included.
+		double Step = 0.0;
+		for (const FFreeSoon& Soon : Ahead)
+		{
+			Step = FMath::Max(Step, (Reach.Length - Soon.Length) * DeltaTime / (Soon.Time + DeltaTime));
+		}
+		Reach.Length = FMath::Min(Limit, Reach.Length - Step);
 	}
 	else
 	{
 		const double TimeBefore = FMath::Max(Reach.ClearTime - ReturnDelay, 0.0);
 		Reach.ClearTime += DeltaTime;
-		Reach.Speed = FMath::Max(Reach.Speed, 0.0);
 		Ease(Reach, Goal, ReturnSpeed, FMath::Max(Reach.ClearTime - ReturnDelay, 0.0) - TimeBefore);
 	}
 
@@ -84,7 +92,7 @@ void UFinalsSpringArmComponent::Ease(FReach& Reach, double Goal, double EaseSpee
 	Reach.Speed = (Reach.Speed - EaseSpeed * Change * Time) * Decay;
 }
 
-double UFinalsSpringArmComponent::GetFreeSoon(const FVector& Pivot, const FRotator& Rotation, float Radius, float DeltaTime)
+UFinalsSpringArmComponent::FLookAhead UFinalsSpringArmComponent::LookAhead(const FVector& Pivot, const FRotator& Rotation, float Radius, float DeltaTime)
 {
 	const FVector Movement = Pivot - LastPivot;
 	const FRotator Turn = (Rotation - LastRotation).GetNormalized();
@@ -93,22 +101,27 @@ double UFinalsSpringArmComponent::GetFreeSoon(const FVector& Pivot, const FRotat
 	LastRotation = Rotation;
 	bHasLastView = true;
 
-	if (!bKnown || LookAheadTime <= 0.f)
+	FLookAhead Ahead;
+	if (!bKnown || LookAheadTime <= 0.f || (Movement.IsNearlyZero() && Turn.IsNearlyZero()))
 	{
-		return TargetArmLength;
+		return Ahead;
 	}
 
-	const double Ahead = LookAheadTime / DeltaTime;
-	const FVector SoonPivot = Pivot + Movement * Ahead;
-	const FQuat SoonRotation = (Rotation + Turn * Ahead).Quaternion();
-	const FVector SoonShoulder = SoonPivot + SoonRotation.RotateVector(SocketOffset.GetSafeNormal() * ShoulderReach.Length);
-
-	// A place the character cannot get to tells nothing.
-	if (SweepDistance(Pivot, SoonShoulder, Radius) < FVector::Dist(Pivot, SoonShoulder))
+	// The whole way and not only its end: a quick turn can already be past an obstacle there.
+	for (int32 Index = 1; Index <= LookAheadSteps; ++Index)
 	{
-		return TargetArmLength;
+		const double Time = LookAheadTime * Index / LookAheadSteps;
+		const FVector SoonPivot = Pivot + Movement * (Time / DeltaTime);
+		const FQuat SoonRotation = (Rotation + Turn * (Time / DeltaTime)).Quaternion();
+		const FVector SoonShoulder = SoonPivot + SoonRotation.RotateVector(SocketOffset.GetSafeNormal() * ShoulderReach.Length);
+
+		// A place the character cannot get to tells nothing.
+		if (SweepDistance(Pivot, SoonShoulder, Radius) >= FVector::Dist(Pivot, SoonShoulder))
+		{
+			Ahead.Add({ Time, SweepDistance(SoonShoulder, SoonShoulder - SoonRotation.GetForwardVector() * TargetArmLength, Radius) });
+		}
 	}
-	return SweepDistance(SoonShoulder, SoonShoulder - SoonRotation.GetForwardVector() * TargetArmLength, Radius);
+	return Ahead;
 }
 
 double UFinalsSpringArmComponent::SweepDistance(const FVector& Start, const FVector& End, float Radius) const

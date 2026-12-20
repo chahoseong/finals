@@ -41,14 +41,11 @@ protected:
 
 	/**
 	 * How far ahead to look for an obstacle that is about to come between the character and the camera (s),
-	 * judging by how the view moves now. The camera starts to come closer before it has to. 0 turns this off.
+	 * judging by how the view moves now. The camera starts to come closer before it has to, and only as fast as
+	 * it needs to be there in time. 0 turns this off.
 	 */
 	UPROPERTY(EditAnywhere, Category = CameraCollision, meta = (ClampMin = "0.0"))
 	float LookAheadTime = 0.15f;
-
-	/** How quickly the camera comes closer ahead of an obstacle (1/s). */
-	UPROPERTY(EditAnywhere, Category = CameraCollision, meta = (ClampMin = "0.1"))
-	float LookAheadSpeed = 25.f;
 
 private:
 	/** A distance that obstacles in the way cut short at once and that grows back smoothly. */
@@ -60,18 +57,32 @@ private:
 		bool bCutShort = false;
 	};
 
+	/** The distance that is going to be free a moment from now. */
+	struct FFreeSoon
+	{
+		double Time = 0.0;
+		double Length = 0.0;
+	};
+
+	/**
+	 * How many moments of the look-ahead are checked. Enough that a quick turn does not skip a pillar between two
+	 * of them: they are 1/60 s apart, so at 480 degrees per second the view turns by 8 degrees from one to the next.
+	 */
+	static constexpr int32 LookAheadSteps = 9;
+	using FLookAhead = TArray<FFreeSoon, TInlineAllocator<LookAheadSteps>>;
+
 	/**
 	 * @param Wanted the distance without obstacles.
 	 * @param Free the part of it that is free right now. The distance never exceeds it.
-	 * @param FreeSoon the part that is going to be free. The distance gets there smoothly.
+	 * @param Ahead the parts that are going to be free. The distance gets there in time, in even steps.
 	 */
-	void UpdateReach(FReach& Reach, double Wanted, double Free, double FreeSoon, double DeltaTime) const;
+	void UpdateReach(FReach& Reach, double Wanted, double Free, const FLookAhead& Ahead, double DeltaTime) const;
 
 	/** Moves towards Goal like a critically damped spring: gently, without passing it, alike at any frame rate. */
 	static void Ease(FReach& Reach, double Goal, double EaseSpeed, double Time);
 
-	/** The free distance behind the shoulder a moment from now, if the view goes on moving as it does. */
-	double GetFreeSoon(const FVector& Pivot, const FRotator& Rotation, float Radius, float DeltaTime);
+	/** The free distances behind the shoulder on the way ahead, if the view goes on moving as it does. */
+	FLookAhead LookAhead(const FVector& Pivot, const FRotator& Rotation, float Radius, float DeltaTime);
 
 	/** How far a sphere gets from Start towards End, in cm. */
 	double SweepDistance(const FVector& Start, const FVector& End, float Radius) const;
