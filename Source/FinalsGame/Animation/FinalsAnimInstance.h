@@ -28,14 +28,6 @@ public:
 	virtual void NativeUpdateAnimation(float DeltaSeconds) override;
 	virtual void NativeThreadSafeUpdateAnimation(float DeltaSeconds) override;
 
-	// For game-thread readers such as debug traces, outside the animation update.
-	float GetGroundSpeed() const { return GroundSpeed; }
-	float GetDirection() const { return Direction; }
-	bool IsMoving() const { return bIsMoving; }
-	float GetAimAlpha() const { return AimAlpha; }
-	float GetRelaxedAlpha() const { return RelaxedAlpha; }
-	float GetAimPitch() const { return AimPitch; }
-
 protected:
 	/** Horizontal speed in cm/s. */
 	UPROPERTY(Transient, BlueprintReadOnly, Category = "Locomotion")

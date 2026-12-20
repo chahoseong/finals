@@ -90,5 +90,5 @@ Thumbs.db
 Desktop.ini
 .DS_Store
 
-# Third-party content that may not be redistributed. Prepared locally, see Docs/ExternalContent.md
+# Third-party content that may not be redistributed. Prepared locally.
 Content/ThirdParty/Lyra/

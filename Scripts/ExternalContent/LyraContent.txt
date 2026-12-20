@@ -1,4 +1,4 @@
-# Lyra packages that Prepare-LyraContent.ps1 copies into /Game/ThirdParty/Lyra, one per line,
+# Lyra packages that Finals uses under /Game/ThirdParty/Lyra, one per line,
 # relative to the Lyra project's Content folder. Generated from the dependencies of SKM_Manny,
 # SK_Rifle, the masculine (MM_) rifle locomotion clips and blend spaces, the rifle aim offsets, and the
 # unarmed one Lyra also uses while a rifleman runs.
