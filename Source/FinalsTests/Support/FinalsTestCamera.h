@@ -24,7 +24,4 @@ namespace FinalsTests
 	 * near clip plane of a 16:9 screen.
 	 */
 	bool CameraCutsIntoObstacle(const AFinalsCharacter& Character);
-
-	/** Whether an obstacle separates the camera from the character: no way leads over to the shoulder and back. */
-	bool IsCameraBehindObstacle(const AFinalsCharacter& Character);
 }

@@ -16,11 +16,6 @@ namespace
 	{
 		return FCollisionQueryParams(NAME_None, false, &Character);
 	}
-
-	bool IsClear(const AFinalsCharacter& Character, const FVector& Start, const FVector& End)
-	{
-		return !Character.GetWorld()->LineTraceTestByChannel(Start, End, ECC_Camera, Ignore(Character));
-	}
 }
 
 FVector FinalsTests::CameraFromShoulder(const AFinalsCharacter& Character)
@@ -51,13 +46,4 @@ bool FinalsTests::CameraCutsIntoObstacle(const AFinalsCharacter& Character)
 	const FVector Center = Camera->GetComponentLocation() + Camera->GetForwardVector() * Near * 0.5;
 	return Character.GetWorld()->OverlapBlockingTestByChannel(Center, Camera->GetComponentQuat(), ECC_Camera,
 		FCollisionShape::MakeBox(HalfSize), Ignore(Character));
-}
-
-bool FinalsTests::IsCameraBehindObstacle(const AFinalsCharacter& Character)
-{
-	const UCameraComponent* Camera = Character.GetFollowCamera();
-	const FVector Pivot = Character.GetCameraBoom()->GetComponentLocation();
-	const FVector Location = Camera->GetComponentLocation();
-	const FVector Corner = Location + Camera->GetForwardVector() * CameraDistance(Character);
-	return !IsClear(Character, Pivot, Location) && (!IsClear(Character, Pivot, Corner) || !IsClear(Character, Corner, Location));
 }
