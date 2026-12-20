@@ -14,6 +14,8 @@
 //         look=<pitch of the view as this copy knows it> pose=<aim alpha>,<relaxed alpha>,<aim pitch>
 //         gun=<pitch, and yaw from the body, of the rifle> hand=<left hand in the space of weapon_r>
 //         head=<pitch of the head>, clients only: the last four are the pose that is drawn
+//         pie=<PIE instance of the world>, in the editor only: all play worlds share one log there, and both
+//         clients are called Client
 // t uses FPlatformTime::Seconds, the machine-wide performance counter, so lines from different processes
 // on the same machine can be ordered. Lines are written right after the world's actors have ticked, so t
 // is close to when this frame's movement happened: a client's own move, and on the server the moves
@@ -103,15 +105,18 @@ namespace FinalsMovementTrace
 					Gun.Pitch, FRotator::NormalizeAxis(Gun.Yaw - Character->GetActorRotation().Yaw), Hand.X, Hand.Y, Hand.Z, Head.Pitch);
 			}
 
+			const int32 PieInstance = World->GetOutermost()->GetPIEInstanceID();
+			const FString Pie = PieInstance != INDEX_NONE ? FString::Printf(TEXT(" pie=%d"), PieInstance) : FString();
+
 			UE_LOG(LogFinalsTrace, Log,
-				TEXT("TRACE t=%.4f world=%s pawn=%s player=%s role=%s loc=%.1f,%.1f,%.1f yaw=%.2f mesh=%.1f,%.1f,%.1f meshyaw=%.2f vel=%.1f,%.1f speed=%.1f dir=%.1f moving=%d ctrl=%s aim=%d max=%.1f%s%s"),
+				TEXT("TRACE t=%.4f world=%s pawn=%s player=%s role=%s loc=%.1f,%.1f,%.1f yaw=%.2f mesh=%.1f,%.1f,%.1f meshyaw=%.2f vel=%.1f,%.1f speed=%.1f dir=%.1f moving=%d ctrl=%s aim=%d max=%.1f%s%s%s"),
 				Now, WorldName, *Character->GetName(), PlayerState ? *PlayerState->GetPlayerName() : TEXT("-"),
 				RoleName(Character->GetLocalRole()),
 				Location.X, Location.Y, Location.Z, Character->GetActorRotation().Yaw,
 				MeshLocation.X, MeshLocation.Y, MeshLocation.Z, Mesh ? Mesh->GetComponentRotation().Yaw : 0.0,
 				Velocity.X, Velocity.Y,
 				Anim ? Anim->GetGroundSpeed() : -1.f, Anim ? Anim->GetDirection() : 0.f, Anim ? int32(Anim->IsMoving()) : -1,
-				*Control, int32(Character->IsAiming()), Character->GetCharacterMovement()->GetMaxSpeed(), *View, *Pose);
+				*Control, int32(Character->IsAiming()), Character->GetCharacterMovement()->GetMaxSpeed(), *View, *Pose, *Pie);
 		}
 	}
 
