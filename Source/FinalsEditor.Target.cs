@@ -11,6 +11,6 @@ public class FinalsEditorTarget : TargetRules
 		Type = TargetType.Editor;
 		DefaultBuildSettings = BuildSettingsVersion.V8;
 		IncludeOrderVersion = EngineIncludeOrderVersion.Unreal5_9;
-		ExtraModuleNames.Add("FinalsGame");
+		ExtraModuleNames.AddRange(new string[] { "FinalsGame", "FinalsTests" });
 	}
 }
