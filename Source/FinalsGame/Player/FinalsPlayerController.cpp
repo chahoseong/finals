@@ -5,6 +5,8 @@
 
 #include "Blueprint/UserWidget.h"
 #include "Character/FinalsCharacter.h"
+#include "Components/CapsuleComponent.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "EnhancedInputComponent.h"
 #include "EnhancedInputSubsystems.h"
 #include "Engine/LocalPlayer.h"
@@ -101,4 +103,24 @@ void AFinalsPlayerController::Look(const FInputActionValue& Value)
 	// The project keeps the legacy input scales (DefaultInput.ini), whose pitch scale is negative.
 	// Negating here makes moving the mouse up look up.
 	AddPitchInput(-Axis.Y);
+}
+
+void AFinalsPlayerController::UpdateHiddenComponents(const FVector& ViewLocation, TSet<FPrimitiveComponentId>& HiddenComponents)
+{
+	const AFinalsCharacter* FinalsCharacter = GetPawn<AFinalsCharacter>();
+	if (!FinalsCharacter || GetViewTarget() != FinalsCharacter)
+	{
+		bCharacterHidden = false;
+		return;
+	}
+
+	const FVector Middle = FinalsCharacter->GetActorLocation();
+	const FVector HalfHeight(0.0, 0.0, FinalsCharacter->GetCapsuleComponent()->GetScaledCapsuleHalfHeight_WithoutHemisphere());
+	const double Distance = FMath::PointDistToSegment(ViewLocation, Middle - HalfHeight, Middle + HalfHeight);
+	bCharacterHidden = Distance < (bCharacterHidden ? ShowCharacterDistance : HideCharacterDistance);
+	if (bCharacterHidden)
+	{
+		HiddenComponents.Add(FinalsCharacter->GetMesh()->GetPrimitiveSceneId());
+		HiddenComponents.Add(FinalsCharacter->GetWeaponMesh()->GetPrimitiveSceneId());
+	}
 }

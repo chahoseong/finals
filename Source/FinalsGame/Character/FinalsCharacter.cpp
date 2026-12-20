@@ -4,10 +4,10 @@
 #include "Character/FinalsCharacter.h"
 
 #include "Camera/CameraComponent.h"
+#include "Camera/FinalsSpringArmComponent.h"
 #include "Character/FinalsCharacterMovementComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/SkeletalMeshComponent.h"
-#include "GameFramework/SpringArmComponent.h"
 #include "Net/UnrealNetwork.h"
 
 const FName AFinalsCharacter::WeaponAttachSocket(TEXT("weapon_r"));
@@ -18,6 +18,10 @@ AFinalsCharacter::AFinalsCharacter(const FObjectInitializer& ObjectInitializer)
 	// The capsule and mesh offset fit the UE5 Mannequin, whose origin is between its feet.
 	GetCapsuleComponent()->InitCapsuleSize(40.f, 90.f);
 	GetMesh()->SetRelativeLocationAndRotation(FVector(0.0, 0.0, -90.0), FRotator(0.0, -90.0, 0.0));
+
+	// Characters walking behind a player do not push that player's camera.
+	GetCapsuleComponent()->SetCollisionResponseToChannel(ECC_Camera, ECR_Ignore);
+	GetMesh()->SetCollisionResponseToChannel(ECC_Camera, ECR_Ignore);
 
 	// The body faces where the camera looks, also when standing still and while strafing or walking
 	// backwards. ACharacter::FaceRotation copies the control rotation's yaw every frame. The server gets the
@@ -33,7 +37,7 @@ AFinalsCharacter::AFinalsCharacter(const FObjectInitializer& ObjectInitializer)
 	// speed. A first value; Stage 2 tunes it.
 	Movement->MaxWalkSpeed = 600.f;
 
-	CameraBoom = CreateDefaultSubobject<USpringArmComponent>(TEXT("CameraBoom"));
+	CameraBoom = CreateDefaultSubobject<UFinalsSpringArmComponent>(TEXT("CameraBoom"));
 	CameraBoom->SetupAttachment(GetRootComponent());
 	// Pivot at about shoulder height, camera moved right so the character stays left of the screen centre.
 	CameraBoom->SetRelativeLocation(FVector(0.0, 0.0, 60.0));

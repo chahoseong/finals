@@ -7,6 +7,7 @@
 #include "GameFramework/PlayerController.h"
 #include "FinalsPlayerController.generated.h"
 
+class AFinalsCharacter;
 class UInputAction;
 class UInputMappingContext;
 class UUserWidget;
@@ -20,9 +21,13 @@ struct FInputActionValue;
  * together with the control rotation, and repeats the move with them.
  */
 UCLASS()
-class AFinalsPlayerController : public APlayerController
+class FINALSGAME_API AFinalsPlayerController : public APlayerController
 {
 	GENERATED_BODY()
+
+public:
+	/** Asked for every picture of this player's view: leaves out their own character when it would fill it. */
+	virtual void UpdateHiddenComponents(const FVector& ViewLocation, TSet<FPrimitiveComponentId>& HiddenComponents) override;
 
 protected:
 	virtual void BeginPlay() override;
@@ -51,7 +56,20 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "UI")
 	TSubclassOf<UUserWidget> CrosshairClass;
 
+	/**
+	 * The player's own character and weapon disappear from their view when an obstacle pushes the camera closer
+	 * to the middle of the body than this (cm). Nobody else notices.
+	 */
+	UPROPERTY(EditDefaultsOnly, Category = "Camera")
+	float HideCharacterDistance = 50.f;
+
+	/** They come back at this distance. Larger than the other, so that they do not flicker in between. */
+	UPROPERTY(EditDefaultsOnly, Category = "Camera")
+	float ShowCharacterDistance = 60.f;
+
 private:
 	UPROPERTY(Transient)
 	TObjectPtr<UUserWidget> Crosshair;
+
+	bool bCharacterHidden = false;
 };

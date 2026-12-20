@@ -26,7 +26,7 @@ class UFinalsCharacterMovementComponent;
  * Meshes and the animation Blueprint are set in the Blueprint subclass.
  */
 UCLASS()
-class AFinalsCharacter : public ACharacter
+class FINALSGAME_API AFinalsCharacter : public ACharacter
 {
 	GENERATED_BODY()
 
