@@ -92,7 +92,24 @@ AIM_SCENARIO = (
 # TestPlay.ps1 switches at 1.2 and 3.0 s. The keys are let go in between.
 AIM_FOCUS_SCENARIO = [(0.0, "press", "W"), (0.3, "press", AIM), (2.5, "release", "W"), (2.5, "release", AIM),
                       (3.5, "press", "S"), (3.9, "press", AIM), (4.9, "release", "S"), (4.9, "release", AIM)]
-AIM_SCENARIOS = {"Aim": (AIM_SCENARIO, 39.0), "AimFocus": (AIM_FOCUS_SCENARIO, 6.0)}
+# Looking up and down, 45 degrees either way: standing at the hip, standing aimed, running, walking aimed. Then
+# the view moves while the aim goes in and out, and quick clicks while looking up.
+POSE_MOUSE = [(0.5, 0.8, 45), (1.8, 2.3, -90), (3.3, 3.6, 45), (4.8, 5.1, 45), (6.1, 6.6, -90), (7.6, 7.9, 45),
+              (9.2, 9.5, 45), (11.4, 11.9, -90), (13.6, 13.9, 45), (15.0, 15.3, 45), (16.3, 16.8, -90), (17.8, 18.1, 45),
+              (19.4, 19.8, 45), (20.6, 21.0, -45), (21.6, 21.8, 30), (23.8, 24.0, -30)]      # degrees
+POSE_CLICKS = [22.2 + 0.16 * i for i in range(8)]
+AIM_POSE_SCENARIO = (
+    [(4.2, "press", AIM), (8.7, "release", AIM), (8.9, "press", "D"), (11.0, "release", "D"), (11.1, "press", "A"), (13.3, "release", "A"),
+     (14.2, "press", "D"), (14.5, "press", AIM), (18.3, "release", "D"), (18.7, "release", AIM),
+     (19.5, "press", AIM), (20.7, "release", AIM)]
+    + [e for t in POSE_CLICKS for e in ((round(t, 3), "press", AIM), (round(t + 0.08, 3), "release", AIM))])
+# When the view is held still: from, until, degrees up, the aim alpha and the relaxed alpha that belong to it
+# (None: in between), and what it is called. Judged POSE_SETTLE_SEC after the start.
+POSE_HELD = [(0.8, 1.8, 45, 0, 0, "hip_up"), (2.3, 3.3, -45, 0, 0, "hip_down"), (3.6, 4.2, 0, 0, 0, "hip_level"),
+             (5.1, 6.1, 45, 1, None, "aim_up"), (6.6, 7.6, -45, 1, None, "aim_down"), (7.9, 8.7, 0, 1, None, "aim_level"),
+             (9.5, 11.0, 45, 0, 1, "run_up"), (11.9, 13.3, -45, 0, 1, "run_down"),
+             (15.3, 16.3, 45, 1, None, "walk_aim_up"), (16.8, 17.8, -45, 1, None, "walk_aim_down")]
+AIM_SCENARIOS = {"Aim": (AIM_SCENARIO, 39.0), "AimFocus": (AIM_FOCUS_SCENARIO, 6.0), "AimPose": (AIM_POSE_SCENARIO, 25.0)}
 SCENARIOS = list(MOVES) + ["Focus"] + list(AIM_SCENARIOS)
 
 # --- Criteria -------------------------------------------------------------------------------------------
@@ -129,6 +146,15 @@ AIM_STATE_SEC = 0.5                   # every copy has a state that is held, thi
 VIEW = {0: (250.0, 90.0), 1: (150.0, 70.0)}    # camera distance and field of view: normal, aiming
 VIEW_SEC = 0.2                        # length of the transition, eased with a top rate 1.5 times the average
 VIEW_RAY_DEG = 0.1                    # the line of sight while aiming against before, at 3, 10 and 50 m
+# The drawn pose, on the owner's and the observer's screen.
+POSE_SEC = 0.2                        # from the hip to the shoulder, eased like the camera
+POSE_SETTLE_SEC = 0.5                 # a view or a state that is held shows in the pose this long after it changed
+POSE_PITCH_DEG = 1.0                  # ...the pitch that drives the pose within this of the player's view
+GUN_PITCH_DEG = 5.0                   # the rifle follows the view: hip standing and aiming (not while running)...
+GUN_YAW_DEG = 10.0                    # ...and points where the body faces
+HAND_IN_GUN = {"hip": (23.7, -7.0, 5.9), "aim": (23.4, -7.9, 5.4)}  # the left hand in the space of weapon_r, from Lyra's clips...
+HAND_CM = 1.0                         # ...and how far from there it may be
+HEAD_APART_DEG = 30.0                 # running, the head looking up is this far from the head looking down
 CAMERA_PIVOT_Z, CAMERA_RIGHT, CAMERA_UP = 60.0, 60.0, 10.0     # AFinalsCharacter's camera boom
 
 
@@ -157,6 +183,8 @@ def write_script(scenario, start_unix_ms, path):
     elif scenario in AIM_SCENARIOS:
         if scenario == "Aim":
             events += [(start, "mouse %d 0 %.2f" % (counts, end - start)) for start, end, counts in AIM_MOUSE]
+        if scenario == "AimPose":
+            events += [(start, "mouse 0 %.1f %.2f" % (degrees / DEG_PER_COUNT, end - start)) for start, end, degrees in POSE_MOUSE]
         events.append((AIM_SCENARIOS[scenario][1], "end"))
     else:
         events.append((FOCUS_END, "end"))
@@ -173,6 +201,8 @@ TRACE = re.compile(
     r"speed=([-\d.]+) dir=([-\d.]+) moving=(-?\d)(?: ctrl=([-\d.]+),([-\d.]+))?")
 TRACE_AIM = re.compile(
     r" aim=(\d) max=([\d.]+)(?: cam=([-\d.]+),([-\d.]+),([-\d.]+) view=([-\d.]+),([-\d.]+) fov=([\d.]+))?")
+TRACE_POSE = re.compile(
+    r" look=([-\d.]+) pose=([\d.]+),([\d.]+),([-\d.]+) gun=([-\d.]+),([-\d.]+) hand=([-\d.]+),([-\d.]+),([-\d.]+) head=([-\d.]+)")
 INPUT = re.compile(r"INPUT t=([\d.]+) script=([-\d.]+) (\w+)(?: ([^\r\n]*))?")
 MOUSE_Y = re.compile(r"Y=([-\d.]+)")
 COMMAND_LINE = re.compile(r"LogInit: Command Line: ([^\r\n]*)")
@@ -187,7 +217,8 @@ POSSESSED = re.compile(r"Possessed: (\S+) \(id (-?\d+), controller (\S+), connec
 
 class Row:
     __slots__ = ("t", "player", "role", "x", "y", "z", "yaw", "mx", "my", "myaw", "vx", "vy", "speed", "dir", "moving", "pitch",
-                 "ctrl_yaw", "aim", "max_speed", "cam", "view_pitch", "view_yaw", "fov")
+                 "ctrl_yaw", "aim", "max_speed", "cam", "view_pitch", "view_yaw", "fov",
+                 "look", "aim_alpha", "relaxed", "pose_pitch", "gun_pitch", "gun_yaw", "hand_off", "head")
 
 
 def read_trace(path):
@@ -211,6 +242,12 @@ def read_trace(path):
             if a and a[3] is not None:
                 r.cam = tuple(float(a[i]) for i in (3, 4, 5))
                 r.view_pitch, r.view_yaw, r.fov = float(a[6]), float(a[7]), float(a[8])
+            p = TRACE_POSE.search(line, m.end())
+            r.look = r.aim_alpha = r.relaxed = r.pose_pitch = r.gun_pitch = r.gun_yaw = r.hand_off = r.head = None
+            if p:
+                v = [float(x) for x in p.groups()]
+                r.look, r.aim_alpha, r.relaxed, r.pose_pitch, r.gun_pitch, r.gun_yaw, r.head = v[0], v[1], v[2], v[3], v[4], v[5], v[9]
+                r.hand_off = math.dist(v[6:9], HAND_IN_GUN["aim" if r.aim_alpha > 0.5 else "hip"])
             rows.append(r)
     return rows
 
@@ -336,6 +373,77 @@ def camera(row):
     return -dot(forward), dot(right), dot(up)
 
 
+def check_pose(results, scenario, played, T, owner, observer):
+    """The pose that is drawn while the aim changes: both scenarios with every kind of it."""
+    changes = sorted((time, command == "press") for time, command, key in key_events(scenario) if key == AIM)
+    end = AIM_SCENARIOS[scenario][1]
+    for label, rows in (("owner", owner), ("observer", observer)):
+        shown = [r for r in rows if r.aim_alpha is not None]
+        no_data = ("a key event is not in the actor's log" if None in played.values() else None) or missing(T(0), T(end), **{label + "_pose": shown})
+        w = within(shown, T(0), T(end))
+        # No frame changes the pose faster than the eased transition can: its top rate is 1.5 times the average.
+        jumps = [round(b.t - T(0), 3) for z, a, b in zip(w, w[1:], w[2:])
+                 if abs(b.aim_alpha - a.aim_alpha) > 1.5 * 1.15 * max(b.t - a.t, a.t - z.t) / POSE_SEC + 0.01]
+        turning = max((abs(b.aim_alpha - a.aim_alpha) for a, b in zip(w, w[1:])), default=None)
+        wrong, aimed, held = 0, [], 0
+        for i, (time, on) in enumerate(changes):
+            until = T(changes[i + 1][0]) if i + 1 < len(changes) else T(end)
+            since = None if no_data else played[time, "press" if on else "release"] + POSE_SETTLE_SEC + POSE_SEC
+            if since is None or since >= until:
+                continue
+            frames = within(shown, since, until)
+            held += 1
+            wrong += sum(1 for r in frames if abs(r.aim_alpha - on) > 0.001) + (not frames)
+            aimed += frames if on else []
+        check(results, "pose_transition:%s" % label, not jumps and wrong == 0 and held > 0,
+              "the pose goes between hip and shoulder in %g s without a jump, clicks included, and is there %g s after the input" % (POSE_SEC, POSE_SETTLE_SEC + POSE_SEC),
+              {"jumps_at_s": jumps[:5], "largest_step": turning, "held": held, "wrong_frames": wrong}, no_data)
+        check(results, "pose_hands:%s" % label, bool(aimed) and max(r.hand_off for r in aimed) <= HAND_CM,
+              "while aiming, the left hand stays within %g cm of its place on the rifle" % HAND_CM,
+              {"frames": len(aimed), "worst_cm": round(max((r.hand_off for r in aimed), default=math.nan), 2)}, no_data)
+        still = [r for r in aimed if abs(r.look - r.pose_pitch) < 0.5]
+        off = max((abs(r.gun_pitch - r.look) for r in still), default=math.nan)
+        yaw = max((abs(r.gun_yaw) for r in still), default=math.nan)
+        check(results, "pose_gun:%s" % label, bool(still) and off <= GUN_PITCH_DEG and yaw <= GUN_YAW_DEG,
+              "while aiming, the rifle points where the view does: pitch +-%g deg, yaw from the body +-%g deg" % (GUN_PITCH_DEG, GUN_YAW_DEG),
+              {"frames": len(still), "worst_pitch_deg": round(off, 2), "worst_yaw_deg": round(yaw, 2)}, no_data)
+
+
+def judge_aim_pose(results, T, owner, observer):
+    """The AimPose scenario: what looking up and down does to each pose, on both screens."""
+    shown = {"owner": [r for r in owner if r.aim_alpha is not None], "observer": [r for r in observer if r.aim_alpha is not None]}
+    heads = {}
+    for since, until, degrees, aim, relaxed, name in POSE_HELD:
+        measured, ok = {}, True
+        for label, rows in shown.items():
+            w = within(rows, T(since) + POSE_SETTLE_SEC, T(until))
+            if not w:
+                ok = False
+                continue
+            view = statistics.median(r.pitch for r in within(owner, T(since) + POSE_SETTLE_SEC, T(until)))
+            pose = max(abs(r.pose_pitch - view) for r in w)
+            gun, yaw, hand = max(abs(r.gun_pitch - view) for r in w), max(abs(r.gun_yaw) for r in w), max(r.hand_off for r in w)
+            blends = all(abs(r.aim_alpha - aim) < 0.001 and (relaxed is None or abs(r.relaxed - relaxed) < 0.05) for r in w)
+            heads[label, name] = statistics.fmean(r.head for r in w)
+            ok = ok and abs(view - degrees) < 2 and pose <= POSE_PITCH_DEG and blends
+            if relaxed != 1:
+                ok = ok and gun <= GUN_PITCH_DEG and yaw <= GUN_YAW_DEG and hand <= HAND_CM
+            measured[label] = {"view": round(view, 1), "pose_off": round(pose, 2), "gun_off": round(gun, 2), "gun_yaw": round(yaw, 2),
+                               "hand_cm": round(hand, 2), "head": round(heads[label, name], 1), "right_pose": blends, "frames": len(w)}
+        check(results, "pose_look:%s" % name, ok,
+              "%g s after the view stops, the pose has its pitch (+-%g deg)%s" % (POSE_SETTLE_SEC, POSE_PITCH_DEG, "" if relaxed == 1 else
+              ", the rifle follows it (+-%g, yaw +-%g deg) and the left hand is on it (%g cm)" % (GUN_PITCH_DEG, GUN_YAW_DEG, HAND_CM)), measured,
+              missing(T(since) + POSE_SETTLE_SEC, T(until), **shown))
+    apart = {label: round(heads[label, "run_up"] - heads[label, "run_down"], 1) if (label, "run_up") in heads and (label, "run_down") in heads else None for label in shown}
+    check(results, "pose_run_head", all(v is not None and v >= HEAD_APART_DEG for v in apart.values()),
+          "while running, the head shows up from down: at least %g deg apart" % HEAD_APART_DEG, apart, missing(T(9.5), T(13.3), **shown))
+    # Past the horizon the pitch must take the short way. Angles are decoded to 0..360 on the observer.
+    top = max(abs(r.pitch) for r in within(owner, T(0), T(AIM_SCENARIOS["AimPose"][1])))
+    worst = {label: round(max((abs(r.pose_pitch) for r in within(rows, T(0), T(AIM_SCENARIOS["AimPose"][1]))), default=math.nan), 1) for label, rows in shown.items()}
+    check(results, "pose_short_way", all(v <= top + POSE_PITCH_DEG for v in worst.values()),
+          "the pose never looks further up or down than the player did", dict(worst, player=round(top, 1)), missing(T(0), T(AIM_SCENARIOS["AimPose"][1]), **shown))
+
+
 def judge_aim(results, played, T, server, owner, observer, observer_own, net_emulation):
     """The Aim scenario: state, speed and camera on every copy of the actor."""
     copies = {"owner": owner, "server": server, "observer": observer}
@@ -439,7 +547,7 @@ def judge_aim(results, played, T, server, owner, observer, observer_own, net_emu
     # The camera, from what the owner really saw.
     w = [r for r in within(owner, T(0), T(end)) if r.cam]
     view = [camera(r) for r in w]
-    no_view = everywhere or (None if len(w) > 2 else "no view in the trace")
+    no_view = everywhere or missing(T(0), T(end), owner_view=[r for r in owner if r.cam])
     if no_view:
         check(results, "aim_view", False, "the camera follows the aim", None, no_view)
         return
@@ -473,7 +581,7 @@ def judge_aim(results, played, T, server, owner, observer, observer_own, net_emu
     own = [r for r in within(observer_own, T(0), T(end)) if r.cam]
     same = bool(own) and all(abs(r.fov - VIEW[0][1]) < 0.01 and abs(camera(r)[0] - VIEW[0][0]) < 0.5 for r in own)
     check(results, "aim_view_is_local", same and not any(r.aim for r in own), "the other player's own view and state do not change", {"frames": len(own)},
-          missing(T(0), T(end), observer_own=observer_own))
+          missing(T(0), T(end), observer_view=[r for r in observer_own if r.cam]))
 
 
 def judge_aim_focus(results, played, T, focus_times, server, owner, observer):
@@ -481,7 +589,9 @@ def judge_aim_focus(results, played, T, focus_times, server, owner, observer):
     switch, back = focus_times.get("switch_platform"), focus_times.get("back_platform")
     foreground = all(focus_times.get(k) for k in ("actor_foreground_before", "observer_foreground_after", "actor_foreground_again"))
     no_data = ("no focus switch time" if switch is None or back is None else None if None not in played.values() else "a key event is not in the actor's log")
-    no_data = no_data or missing(switch, T(AIM_SCENARIOS["AimFocus"][1]), **copies) or (None if all(r.aim is not None for r in server) else "the trace has no aim state")
+    end = T(AIM_SCENARIOS["AimFocus"][1])
+    no_data = no_data or missing(T(0), end, **copies) or (
+        None if all(r.aim is not None for rows in copies.values() for r in rows) else "the trace has no aim state")
     detail = "losing the focus while running and aiming ends both on every copy within %g s, with the keys still down" % AIM_STATE_SEC
     if no_data:
         check(results, "aim_focus_release", False, detail, None, no_data)
@@ -499,10 +609,25 @@ def judge_aim_focus(results, played, T, focus_times, server, owner, observer):
           {"foreground": focus_times, "server_aim_at_switch": before.aim, "server_speed_at_switch": round(ground_speed(before), 1),
            "server_aim_ended_after_s": None if stop is None else round(stop, 3), "keys_let_go_after_s": round(released - switch, 3), "after": left},
           None if ready else "the server's copy was not running and aiming when the focus went")
-    w = within(server, played[3.9, "press"] + 0.65, T(4.9))
     ran = max((ground_speed(r) for r in within(server, played[3.5, "press"], played[3.9, "press"])), default=0.0)
-    check(results, "aim_focus_return", foreground and back < T(3.5) and bool(w) and ran > 500 and all(r.aim and abs(ground_speed(r) - AIM_SPEED) <= AIM_SPEED * SPEED_RATIO for r in w),
-          "with the focus back, the keys move the character and aim again", {"fastest_before_aiming": round(ran, 1), "frames_aiming": len(w)})
+    again = {}
+    for label, rows in copies.items():
+        w = within(rows, played[3.9, "press"] + 0.65, T(4.9))
+        again[label] = {"frames": len(w), "not_aiming": sum(1 for r in w if not r.aim),
+                        "wrong_speed": sum(1 for r in w if abs(ground_speed(r) - AIM_SPEED) > AIM_SPEED * SPEED_RATIO)}
+    check(results, "aim_focus_return", foreground and back < T(3.5) and ran > 500
+          and all(v["frames"] > 0 and not v["not_aiming"] and not v["wrong_speed"] for v in again.values()),
+          "with the focus back, the keys move the character and aim again, on every copy", {"fastest_before_aiming": round(ran, 1), "copies": again})
+
+    # What every copy has to show, from the input alone: copies that agree on a wrong state are wrong too.
+    expected = [(played[0.3, "press"], switch, 1), (switch, played[3.9, "press"], 0),
+                (played[3.9, "press"], played[4.9, "release"], 1), (played[4.9, "release"], end, 0)]
+    wrong = {label: [sum(1 for r in w if r.aim != on) if w else "no frames"
+                     for w, on in ((within(rows, since + AIM_STATE_SEC, until), on) for since, until, on in expected)]
+             for label, rows in copies.items()}
+    check(results, "aim_focus_state", not any(any(v) for v in wrong.values()),
+          "every copy aims, stops with the focus, aims again and stops again, in every frame from %g s after each change to the next" % AIM_STATE_SEC,
+          {"wrong_frames_aim_lost_again_released": wrong})
 
 
 def judge(run_dir, scenario, actor, net_emulation, focus_times, precaching_disabled=False, forced_corrections=0.0):
@@ -735,6 +860,10 @@ def judge(run_dir, scenario, actor, net_emulation, focus_times, precaching_disab
 
     if scenario == "Aim":
         judge_aim(results, played, T, server_actor, actor_own, observer_sees_actor, observer_own, net_emulation)
+        check_pose(results, scenario, played, T, actor_own, observer_sees_actor)
+    elif scenario == "AimPose":
+        judge_aim_pose(results, T, actor_own, observer_sees_actor)
+        check_pose(results, scenario, played, T, actor_own, observer_sees_actor)
     elif scenario == "AimFocus":
         judge_aim_focus(results, played, T, focus_times, server_actor, actor_own, observer_sees_actor)
 
@@ -748,14 +877,14 @@ def judge(run_dir, scenario, actor, net_emulation, focus_times, precaching_disab
             pos = max(dist(s, a), dist(s, o))
             mesh = math.hypot(o.mx - s.mx, o.my - s.my)
             yaw = max(angle_diff(s.yaw, a.yaw), angle_diff(s.yaw, o.yaw), angle_diff(s.myaw, o.myaw))
-            ok = pos < FINAL_POSITION_CM and mesh < FINAL_POSITION_CM and yaw < FINAL_YAW_DEG and s.aim == a.aim == o.aim
+            ok = pos < FINAL_POSITION_CM and mesh < FINAL_POSITION_CM and yaw < FINAL_YAW_DEG and s.aim == a.aim == o.aim and not s.aim
             measured = {"reference": reference_is, "reference_script_s": round(reference - zero, 3), "compared_script_s": round(t - zero, 3),
                         "sample_age_s": {label: round(t - r.t, 4) for label, r in samples.items()},
                         "position_cm": round(pos, 2), "observer_mesh_cm": round(mesh, 2), "yaw_deg": round(yaw, 3),
                         "server": [round(s.x, 1), round(s.y, 1), round(s.yaw, 2)]}
             if s.aim is not None:
                 measured["aim"] = {label: r.aim for label, r in samples.items()}
-        check(results, name, ok, "%.0f s after the reference, server, actor and observer agree within %.0f cm and %.0f deg (mesh included)"
+        check(results, name, ok, "%.0f s after the reference, server, actor and observer agree within %.0f cm and %.0f deg (mesh included), and none aims"
               % (SETTLE_SEC, FINAL_POSITION_CM, FINAL_YAW_DEG), measured, missing(t, t, **streams))
 
     if last_input is None:

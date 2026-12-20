@@ -19,8 +19,8 @@ Finals 저장소는 공개 저장소다. 재배포할 수 없는 외부 에셋�
 | --- | --- |
 | 출처 | Epic Games, Lyra Starter Game (Fab). Fab Standard License에 따라 소스 에셋은 공개 저장소에 둘 수 없다. |
 | 확인한 원본 | `LyraStarterGame.uproject`의 EngineAssociation `5.9` |
-| 준비 결과 | `/Game/ThirdParty/Lyra/` 아래 205개 패키지. 목록은 [`Scripts/ExternalContent/LyraContent.txt`](../Scripts/ExternalContent/LyraContent.txt) |
-| 포함 범위 | `SKM_Manny`, `SK_Mannequin`, 물리 에셋, 후처리 ABP와 Control Rig, 머티리얼, `SK_Rifle`, 라이플 이동 클립 75개와 블렌드 스페이스 2개(`MM_Rifle_*`), 라이플 조준 오프셋 3개와 포즈 45개, 이들이 참조하는 노티파이·커브 압축 설정·물리 머티리얼 |
+| 준비 결과 | `/Game/ThirdParty/Lyra/` 아래 222개 패키지. 목록은 [`Scripts/ExternalContent/LyraContent.txt`](../Scripts/ExternalContent/LyraContent.txt) |
+| 포함 범위 | `SKM_Manny`, `SK_Mannequin`, 물리 에셋, 후처리 ABP와 Control Rig, 머티리얼, `SK_Rifle`, 라이플 이동 클립 75개와 블렌드 스페이스 2개(`MM_Rifle_*`), 라이플 조준 오프셋 3개와 포즈 45개, 비무장 준비 자세 조준 오프셋 1개와 포즈 15개·기준 클립 1개(`AO_MM_Unarmed_Idle_Ready`), 이들이 참조하는 노티파이·커브 압축 설정·물리 머티리얼 |
 | 제외 | AnimModifier 블루프린트(Lyra 게임 모듈 필요), Quinn(미리보기 메시로만 참조), 여성형 클립(`MF_*`), Lyra AnimBP와 레이어, 근접·수류탄 등 액션 몽타주 |
 
 Lyra 내부의 폴더 구조는 유지한다. 예를 들어 `/Game/Characters/Heroes/Mannequin/Meshes/SKM_Manny`는 `/Game/ThirdParty/Lyra/Characters/Heroes/Mannequin/Meshes/SKM_Manny`가 된다.
@@ -67,6 +67,7 @@ Lyra 내부의 폴더 구조는 유지한다. 예를 들어 `/Game/Characters/He
 | 캐릭터 정면 | 메시 공간 +Y. 액터 Yaw −90°에서 +X를 향한다. | 미리보기 맵 |
 | 이동 클립 | 루트 모션이 들어 있고 `ForceRootLock`이 켜져 있다. 단일 재생에서는 제자리에서 움직인다. Jog 약 600 cm/s, Walk 약 300 cm/s | 클립 데이터 |
 | 정밀 조준 이동 | Lyra의 `Walk` 클립은 견착 자세로 이동한다. `Jog` 클립은 총구를 낮춘 자세다. | 미리보기 맵 |
+| 달리는 중의 조준 오프셋 | `AO_MM_Unarmed_Idle_Ready`. 라이플 조준 오프셋은 총을 앞으로 든 자세에만 맞는다. Lyra도 라이플을 들고 달리는 동안 이 오프셋을 쓴다. | Lyra의 `ABP_ItemAnimLayersBase`, `ABP_RifleAnimLayers` |
 
 ## 3. 미리보기 맵
 

@@ -22,6 +22,7 @@
       Aim    The actor aims standing still, in all eight directions while running, with quick clicks, and
              together with changes of direction.
       AimFocus  The actor runs and aims, loses the keyboard focus, gets it back and does both again.
+      AimPose  The actor looks up and down standing, aiming, running and walking aimed, and while the pose changes.
 
 .EXAMPLE
     ./Scripts/TestPlay.ps1
@@ -33,7 +34,7 @@
 #>
 [CmdletBinding()]
 param(
-    [ValidateSet('Demo', 'Close', 'Focus', 'Aim', 'AimFocus')][string]$Scenario = 'Demo',
+    [ValidateSet('Demo', 'Close', 'Focus', 'Aim', 'AimFocus', 'AimPose')][string]$Scenario = 'Demo',
     # The client that plays the input. The other one observes.
     [ValidateSet('A', 'B')][string]$Actor = 'A',
     # Network emulation for the actor's client only. The server and the observer run without.
@@ -186,7 +187,7 @@ try {
     } while ($joined -lt 2 -and (Get-Date) -lt $deadline)
     if ($joined -lt 2) { throw "Only $joined of 2 players joined within $StartDelaySec s. Raise -StartDelaySec." }
 
-    $endSec = @{ Focus = 5.0; Aim = 39.0; AimFocus = 6.0 }[$Scenario] ?? 16.0
+    $endSec = @{ Demo = 16.0; Close = 16.0; Focus = 5.0; Aim = 39.0; AimFocus = 6.0; AimPose = 25.0 }[$Scenario]
     $areas = @{ A = Get-ClientArea $clients['A']; B = Get-ClientArea $clients['B'] }
     if ($record -and $areas['A'] -and $areas['B']) {
         # One video with both screens: the union of the two client areas, nothing else of the desktop.

@@ -11,6 +11,9 @@
 //         ctrl=<control pitch,yaw, or - where the character has no controller>
 //         aim=<0|1> max=<maximum speed of the movement component>
 //         cam=<location of the view> view=<its pitch,yaw> fov=<its field of view>, local player only
+//         look=<pitch of the view as this copy knows it> pose=<aim alpha>,<relaxed alpha>,<aim pitch>
+//         gun=<pitch, and yaw from the body, of the rifle> hand=<left hand in the space of weapon_r>
+//         head=<pitch of the head>, clients only: the last four are the pose that is drawn
 // t uses FPlatformTime::Seconds, the machine-wide performance counter, so lines from different processes
 // on the same machine can be ordered. Lines are written right after the world's actors have ticked, so t
 // is close to when this frame's movement happened: a client's own move, and on the server the moves
@@ -86,15 +89,29 @@ namespace FinalsMovementTrace
 					Pov.Location.X, Pov.Location.Y, Pov.Location.Z, Rotation.Pitch, Rotation.Yaw, Pov.FOV);
 			}
 
+			// The pose. A server draws nothing and does not keep the bones up to date.
+			FString Pose;
+			if (Mesh && Anim && World->GetNetMode() != NM_DedicatedServer)
+			{
+				const FTransform Weapon = Mesh->GetSocketTransform(AFinalsCharacter::WeaponAttachSocket);
+				const FRotator Gun = Weapon.GetUnitAxis(EAxis::X).Rotation();
+				const FVector Hand = Weapon.InverseTransformPosition(Mesh->GetSocketLocation(TEXT("hand_l")));
+				// The head bone's Y axis is where the face looks.
+				const FRotator Head = Mesh->GetSocketTransform(TEXT("head")).GetUnitAxis(EAxis::Y).Rotation();
+				Pose = FString::Printf(TEXT(" look=%.2f pose=%.3f,%.3f,%.2f gun=%.2f,%.2f hand=%.2f,%.2f,%.2f head=%.2f"),
+					FRotator::NormalizeAxis(Controller ? Controller->GetControlRotation().Pitch : Character->GetBaseAimRotation().Pitch), Anim->GetAimAlpha(), Anim->GetRelaxedAlpha(), Anim->GetAimPitch(),
+					Gun.Pitch, FRotator::NormalizeAxis(Gun.Yaw - Character->GetActorRotation().Yaw), Hand.X, Hand.Y, Hand.Z, Head.Pitch);
+			}
+
 			UE_LOG(LogFinalsTrace, Log,
-				TEXT("TRACE t=%.4f world=%s pawn=%s player=%s role=%s loc=%.1f,%.1f,%.1f yaw=%.2f mesh=%.1f,%.1f,%.1f meshyaw=%.2f vel=%.1f,%.1f speed=%.1f dir=%.1f moving=%d ctrl=%s aim=%d max=%.1f%s"),
+				TEXT("TRACE t=%.4f world=%s pawn=%s player=%s role=%s loc=%.1f,%.1f,%.1f yaw=%.2f mesh=%.1f,%.1f,%.1f meshyaw=%.2f vel=%.1f,%.1f speed=%.1f dir=%.1f moving=%d ctrl=%s aim=%d max=%.1f%s%s"),
 				Now, WorldName, *Character->GetName(), PlayerState ? *PlayerState->GetPlayerName() : TEXT("-"),
 				RoleName(Character->GetLocalRole()),
 				Location.X, Location.Y, Location.Z, Character->GetActorRotation().Yaw,
 				MeshLocation.X, MeshLocation.Y, MeshLocation.Z, Mesh ? Mesh->GetComponentRotation().Yaw : 0.0,
 				Velocity.X, Velocity.Y,
 				Anim ? Anim->GetGroundSpeed() : -1.f, Anim ? Anim->GetDirection() : 0.f, Anim ? int32(Anim->IsMoving()) : -1,
-				*Control, int32(Character->IsAiming()), Character->GetCharacterMovement()->GetMaxSpeed(), *View);
+				*Control, int32(Character->IsAiming()), Character->GetCharacterMovement()->GetMaxSpeed(), *View, *Pose);
 		}
 	}
 

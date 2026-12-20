@@ -1,6 +1,7 @@
 # Lyra packages that Prepare-LyraContent.ps1 copies into /Game/ThirdParty/Lyra, one per line,
 # relative to the Lyra project's Content folder. Generated from the dependencies of SKM_Manny,
-# SK_Rifle, the masculine (MM_) rifle locomotion clips and blend spaces, and the rifle aim offsets.
+# SK_Rifle, the masculine (MM_) rifle locomotion clips and blend spaces, the rifle aim offsets, and the
+# unarmed one Lyra also uses while a rifleman runs.
 # Left out on purpose:
 #   Animations/AnimModifiers/*   Blueprints that need Lyra's game module. Their results are already
 #                                baked into the clips. The engine drops the modifier records on load.
@@ -8,6 +9,7 @@
 Characters/Heroes/Mannequin/Animations/AimOffsets/AO_MM_Rifle_Crouch_Idle
 Characters/Heroes/Mannequin/Animations/AimOffsets/AO_MM_Rifle_Idle_ADS
 Characters/Heroes/Mannequin/Animations/AimOffsets/AO_MM_Rifle_Idle_Hipfire
+Characters/Heroes/Mannequin/Animations/AimOffsets/AO_MM_Unarmed_Idle_Ready
 Characters/Heroes/Mannequin/Animations/AimOffsets/MM_Rifle_Crouch_Idle_AO_CC
 Characters/Heroes/Mannequin/Animations/AimOffsets/MM_Rifle_Crouch_Idle_AO_CD
 Characters/Heroes/Mannequin/Animations/AimOffsets/MM_Rifle_Crouch_Idle_AO_CU
@@ -53,6 +55,21 @@ Characters/Heroes/Mannequin/Animations/AimOffsets/MM_Rifle_Idle_Hipfire_AO_RBU
 Characters/Heroes/Mannequin/Animations/AimOffsets/MM_Rifle_Idle_Hipfire_AO_RC
 Characters/Heroes/Mannequin/Animations/AimOffsets/MM_Rifle_Idle_Hipfire_AO_RD
 Characters/Heroes/Mannequin/Animations/AimOffsets/MM_Rifle_Idle_Hipfire_AO_RU
+Characters/Heroes/Mannequin/Animations/AimOffsets/MM_Unarmed_Idle_Ready_AO_CC
+Characters/Heroes/Mannequin/Animations/AimOffsets/MM_Unarmed_Idle_Ready_AO_CD
+Characters/Heroes/Mannequin/Animations/AimOffsets/MM_Unarmed_Idle_Ready_AO_CU
+Characters/Heroes/Mannequin/Animations/AimOffsets/MM_Unarmed_Idle_Ready_AO_LBC
+Characters/Heroes/Mannequin/Animations/AimOffsets/MM_Unarmed_Idle_Ready_AO_LBD
+Characters/Heroes/Mannequin/Animations/AimOffsets/MM_Unarmed_Idle_Ready_AO_LBU
+Characters/Heroes/Mannequin/Animations/AimOffsets/MM_Unarmed_Idle_Ready_AO_LC
+Characters/Heroes/Mannequin/Animations/AimOffsets/MM_Unarmed_Idle_Ready_AO_LD
+Characters/Heroes/Mannequin/Animations/AimOffsets/MM_Unarmed_Idle_Ready_AO_LU
+Characters/Heroes/Mannequin/Animations/AimOffsets/MM_Unarmed_Idle_Ready_AO_RBC
+Characters/Heroes/Mannequin/Animations/AimOffsets/MM_Unarmed_Idle_Ready_AO_RBD
+Characters/Heroes/Mannequin/Animations/AimOffsets/MM_Unarmed_Idle_Ready_AO_RBU
+Characters/Heroes/Mannequin/Animations/AimOffsets/MM_Unarmed_Idle_Ready_AO_RC
+Characters/Heroes/Mannequin/Animations/AimOffsets/MM_Unarmed_Idle_Ready_AO_RD
+Characters/Heroes/Mannequin/Animations/AimOffsets/MM_Unarmed_Idle_Ready_AO_RU
 Characters/Heroes/Mannequin/Animations/AnimNotifies/TransitionToLocomotion
 Characters/Heroes/Mannequin/Animations/Locomotion/Rifle/BS_MM_Rifle_Crouch_Walk
 Characters/Heroes/Mannequin/Animations/Locomotion/Rifle/BS_MM_Rifle_Jog_Leans
@@ -131,6 +148,7 @@ Characters/Heroes/Mannequin/Animations/Locomotion/Rifle/MM_Rifle_Walk_Right
 Characters/Heroes/Mannequin/Animations/Locomotion/Rifle/MM_Rifle_Walk_Right_Pivot
 Characters/Heroes/Mannequin/Animations/Locomotion/Rifle/MM_Rifle_Walk_Right_Start
 Characters/Heroes/Mannequin/Animations/Locomotion/Rifle/MM_Rifle_Walk_Right_Stop
+Characters/Heroes/Mannequin/Animations/Locomotion/Unarmed/MM_Unarmed_Idle_Ready
 Characters/Heroes/Mannequin/Animations/UniformIndexableCurveCompressionSettings
 Characters/Heroes/Mannequin/Materials/Functions/CA_Mannequin_new
 Characters/Heroes/Mannequin/Materials/Functions/ChromaticCurve2

@@ -119,8 +119,10 @@ function Invoke-Editor([string]$Project, [hashtable]$Environment, [string]$Name,
     $log = Join-Path $runDir "$Name.log"
     Write-Host "Running $Name (log: $log)"
     foreach ($key in $Environment.Keys) { Set-Item -LiteralPath "Env:$key" -Value $Environment[$key] }
+    # -NoAssetRegistryCacheRead: the registry does not notice files added by swapping a whole folder. Reading
+    # its old cache, it leaves them out, and cooking then fails on them. This run writes the cache anew.
     $editorArgs = @("`"$Project`"", '-run=pythonscript', "-script=`"$EditorScript`"",
-        '-unattended', '-nop4', '-nosplash', '-NoSound', "-abslog=`"$log`"")
+        '-unattended', '-nop4', '-nosplash', '-NoSound', '-NoAssetRegistryCacheRead', "-abslog=`"$log`"")
     # The editor also prints its whole log. Keep the console readable.
     $process = Start-Process -FilePath $editor -ArgumentList $editorArgs -NoNewWindow -Wait -PassThru `
         -RedirectStandardOutput (Join-Path $runDir "$Name.stdout.txt") -RedirectStandardError (Join-Path $runDir "$Name.stderr.txt")
