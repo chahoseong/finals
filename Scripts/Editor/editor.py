@@ -94,6 +94,9 @@ class Editor:
             "-EditorPerProjectUserSettingsINI=" + settings.as_posix(), "-abslog=" + log.as_posix()],
             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         created = next((c for pid, c, _ in self.processes() if pid == process.pid), None)
+        if created is None:  # Without it, stop would not recognize the editor later.
+            process.kill()
+            raise Failure("the editor was not in the list of processes after it was started, and was closed again; see %s" % log)
         state = {"pid": process.pid, "created": created, "port": port, "log": str(log)}
         self.save(state)
         while time.time() - began < self.timeout:
@@ -116,15 +119,27 @@ class Editor:
             self.python(state, "unreal.SystemLibrary.quit_editor()", timeout=20)
         except (Failure, OSError):
             pass  # The connection can close before the answer; whether the process ends is what counts.
-        while time.time() - began < 60:
-            if not self.session():
-                self.state_file.unlink()
-                print("Editor closed in %.1f s." % (time.time() - began))
-                return
-            time.sleep(0.5)
-        subprocess.run(["taskkill", "/PID", str(state["pid"]), "/T", "/F"], capture_output=True, creationflags=NO_WINDOW)
-        self.state_file.unlink()
+        if self.wait_for_end(60):
+            print("Editor closed in %.1f s." % (time.time() - began))
+            return
+        # Not its child processes: the engine's servers for traces and cached data also serve other editors.
+        kill = subprocess.run(["taskkill", "/PID", str(state["pid"]), "/F"], capture_output=True, text=True,
+                              errors="replace", creationflags=NO_WINDOW)
+        if not self.wait_for_end(15):
+            raise Failure("the editor (pid %d) still runs: it did not close by itself within 60 s, and killing it ended "
+                          "with code %d: %s. 'stop' can be tried again. Log: %s"
+                          % (state["pid"], kill.returncode, (kill.stderr or kill.stdout).strip(), state["log"]))
         raise Failure("the editor did not close by itself within 60 s and was killed; see " + state["log"])
+
+    def wait_for_end(self, seconds):
+        """Whether the editor ended in time. Only then is its session forgotten."""
+        end = time.time() + seconds
+        while self.session():
+            if time.time() > end:
+                return False
+            time.sleep(0.5)
+        self.state_file.unlink()
+        return True
 
     # --- Talking to it -------------------------------------------------------------------------------
 
@@ -179,13 +194,14 @@ class Editor:
         """Source files changed after the code the editor runs was built or patched."""
         dll = self.root / "Binaries" / "Win64" / "UnrealEditor-FinalsGame.dll"
         code_time = state.get("patched") or dll.stat().st_mtime
-        return [p.relative_to(self.root).as_posix() for p in (self.root / "Source").rglob("*")
-                if p.suffix in (".h", ".cpp", ".cs") and p.stat().st_mtime > code_time]
+        changed = {p.relative_to(self.root).as_posix() for p in (self.root / "Source").rglob("*")
+                   if p.suffix in (".h", ".cpp", ".cs") and p.stat().st_mtime > code_time}
+        return sorted(changed.union(state.get("unpatched", [])))
 
     @staticmethod
     def warn_stale(files):
         if files:
-            print("WARNING: the editor runs older code than the source. Use 'compile', or stop and build. Newer: "
+            print("WARNING: the editor may run older code than the source. Use 'compile', or stop and build. Newer: "
                   + ", ".join(files))
 
     def git(self, *words):
@@ -207,6 +223,7 @@ class Editor:
     def compile(self):
         state = self.need_session()
         began = time.time()
+        stale = self.stale(state)
         toolset = "LiveCodingToolset.LiveCodingToolset"
         self.tool(state, toolset, "EnableLiveCoding", {})
         while not self.tool(state, toolset, "IsLiveCodingReady", {}):
@@ -216,8 +233,16 @@ class Editor:
         text = str(self.tool(state, toolset, "CompileLiveCoding", {}))
         if not re.match(r"Result: (Success|NoChanges)", text):
             raise Failure(text)
-        state["patched"] = began
-        self.save(state)
+        if text.startswith("Result: NoChanges") and stale:
+            # Not proof that the editor is up to date. When something else, such as an IDE, compiled the new source
+            # while the editor was open, Live Coding patches nothing and the editor still runs the old code.
+            state["unpatched"] = stale
+            self.save(state)
+            raise Failure("Live Coding found no changes and patched nothing, although these files are newer than the "
+                          "running code: %s. Stop and build, unless only comments changed" % ", ".join(stale))
+        if text.startswith("Result: Success"):
+            state["patched"] = began
+            self.save(state)
         print("%s in %.1f s" % (text.splitlines()[0], time.time() - began))
 
     def build(self):
@@ -234,6 +259,18 @@ class Editor:
             raise Failure("api needs a pattern to search for")
         found = self.tool(self.need_session(), PYTHON_TOOLS, "search_symbols", {"pattern": pattern})
         print(found if isinstance(found, str) else json.dumps(found, indent=1, ensure_ascii=False))
+
+    @staticmethod
+    def as_json(result):
+        """The editor sends text as it is and anything else as JSON. Text that is not JSON becomes a JSON string."""
+        def refuse(constant):  # Python reads NaN and Infinity, JSON does not have them.
+            raise ValueError(constant)
+        if isinstance(result, str):
+            try:
+                result = json.loads(result, parse_constant=refuse)
+            except ValueError:
+                pass
+        return json.dumps(result, indent=1, ensure_ascii=False)
 
     def run(self, script, out):
         if not script:
@@ -278,11 +315,8 @@ class Editor:
             error = (error + "\n" if error else "") + "cleaning up: " + str(failure)
         manifest.update(seconds=round(time.time() - began, 2), completed=error is None, error=error, editor_frames=frames)
         (out / "run.json").write_text(json.dumps(manifest, indent=1, ensure_ascii=False), encoding="utf-8")
-        if result is not None:
-            try:
-                result = json.dumps(json.loads(result) if isinstance(result, str) else result, indent=1, ensure_ascii=False)
-            except ValueError:
-                pass
+        if result not in (None, ""):  # Empty when the scenario has no final value.
+            result = self.as_json(result)
             (out / "result.json").write_text(result, encoding="utf-8")
             print(result)
         if frames:

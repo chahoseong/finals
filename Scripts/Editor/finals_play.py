@@ -9,6 +9,7 @@ All times are the t of the movement trace (FPlatformTime::Seconds).
 """
 import asyncio
 import base64
+import contextvars
 import csv
 import os
 import re
@@ -21,6 +22,10 @@ CAPTURE = "SceneCaptureToolset.SceneCaptureToolset."
 EDITOR = "EditorToolset.EditorAppToolset."
 TITLE_BAR = 32  # Part of the window size that the picture does not get.
 PLATFORM_TIME_OFFSET = 16777216.0  # FPlatformTime::Seconds adds this to the counter time.perf_counter reads.
+OVERDUE = 5.0  # Seconds that what a scenario left running gets to end before its session is closed.
+
+# The run a task belongs to. Tasks inherit it, so it finds the ones a scenario started, and no others.
+_run = contextvars.ContextVar("finals_play_run", default=None)
 
 
 class PlayError(RuntimeError):
@@ -37,10 +42,28 @@ class Play:
     def __init__(self, call_tool, out, log):
         self.tool, self.out, self.log = call_tool, out, log
         self.worlds, self.names, self.events = {}, {}, []
-        self._recording, self._tracing = None, False
+        self._recording, self._tracing, self._calls = None, False, set()
         self._frames = []
         self._callbacks = [unreal.register_slate_post_tick_callback(lambda _: self._frames.append(time.perf_counter()))]
         Play.current = self
+        _run.set(self)
+
+    async def _call(self, name, *, then=None, **arguments):
+        """Calls an engine tool and does not return before the engine is done with it, even when canceled.
+
+        Canceling a task does not reach the engine: it would go on holding a key, for example. 'then' gets the
+        answer, also when the caller no longer does.
+        """
+        call = asyncio.ensure_future(self.tool(name, **arguments))
+        self._calls.add(call)
+        call.add_done_callback(self._calls.discard)
+        if then:
+            call.add_done_callback(lambda done: None if done.cancelled() or done.exception() else then(done.result()))
+        try:
+            return await asyncio.shield(call)
+        except asyncio.CancelledError:
+            await asyncio.wait([call])
+            raise
 
     # --- Session -------------------------------------------------------------------------------------
 
@@ -107,8 +130,13 @@ class Play:
         """Called after every scenario: stops what it left running and writes the events. The session stays.
 
         Returns how smoothly the editor ran. A slow editor has too few frames to show what a scenario looks for.
+        Raises PlayError when the scenario had not waited for something it started.
         """
         Play.current = None
+        try:
+            problem = await self._end_tasks()
+        except Exception as error:  # The rest still has to be cleaned up.
+            problem = "cannot end what the scenario left running: %s" % error
         for handle in self._callbacks:
             unreal.unregister_slate_post_tick_callback(handle)
         self._callbacks = []
@@ -120,9 +148,29 @@ class Play:
         finally:
             if self.events:
                 self._write("events.csv", self.events)
+        if problem:
+            raise PlayError(problem)
         frames = sorted(b - a for a, b in zip(self._frames, self._frames[1:])) or [0.0]
         return {"frames": len(self._frames), "median_ms": round(frames[len(frames) // 2] * 1000, 1),
                 "slowest_ms": [round(frame * 1000) for frame in frames[:-4:-1]]}
+
+    async def _end_tasks(self):
+        """Ends what the scenario left running, so that none of it acts on the next one. Returns what was wrong."""
+        left = {task for task in asyncio.all_tasks() if task.get_context().get(_run) is self}
+        if not left:
+            return None
+        for task in left - self._calls:  # The calls end by themselves, see _call.
+            task.cancel()
+        problem = "the scenario ended while %d of its actions were still running" % len(left - self._calls or left)
+        _, overdue = await asyncio.wait(left, timeout=OVERDUE)
+        if overdue:
+            # The engine cannot release a key early, but it does when its world goes.
+            await self.stop()
+            problem += "; the session was closed to end them"
+            _, overdue = await asyncio.wait(overdue, timeout=OVERDUE)
+        if overdue:
+            problem += ", and %d did not end: restart the editor" % len(overdue)
+        return problem
 
     # --- Looking at the game -------------------------------------------------------------------------
 
@@ -187,18 +235,33 @@ class Play:
         keys = "+".join(key for key, _ in values)
         if note:
             self.mark("%s down %s" % (player, keys))
-        result = await self.tool("InputToolset.InputToolset.ApplyInput", request={
-            "world": self.worlds[player], "durationSeconds": seconds,
-            "entries": [{"key": {"keyName": key}, "value": {"x": value, "y": 0, "z": 0}} for key, value in values]})
-        if note:
-            self.mark("%s up %s" % (player, keys))
+        try:
+            result = await self._call("InputToolset.InputToolset.ApplyInput", request={
+                "world": self.worlds[player], "durationSeconds": seconds,
+                "entries": [{"key": {"keyName": key}, "value": {"x": value, "y": 0, "z": 0}} for key, value in values]})
+        finally:
+            if note:
+                self.mark("%s up %s" % (player, keys))
+        if len(result["entries"]) != len(values):  # The engine promises one result per key, in the same order.
+            raise PlayError("the engine answered for %d of the %d keys %s of player %s"
+                            % (len(result["entries"]), len(values), keys, player))
         for (key, _), entry in zip(values, result["entries"]):
             if not entry["bHasHandler"] or entry["heldTicks"] < 1:
                 raise PlayError("the game did not take %s of player %s: %s" % (key, player, dict(entry)))
 
     async def together(self, *actions):
-        """Runs several actions at the same time, and fails if one of them does."""
-        return await asyncio.gather(*actions)
+        """Runs several actions at the same time. If one fails, the others are ended before this does too.
+
+        A key that is held then stays down for its time, as the engine cannot release it early.
+        """
+        tasks = [asyncio.ensure_future(action) for action in actions]
+        try:
+            return await asyncio.gather(*tasks)
+        except BaseException:
+            for task in tasks:
+                task.cancel()
+            await asyncio.wait(tasks)
+            raise
 
     async def place(self, player, x, y, z=None, yaw=None):
         """Puts a player somewhere, on the server, to set up a situation.
@@ -254,10 +317,12 @@ class Play:
         if self._recording:
             raise PlayError("%s is being recorded already" % self._recording[1])
         self.path(name + ".mp4")
-        status = await self.tool(CAPTURE + "StartViewportRecording", options={
+
+        def started(status):
+            self._recording = (status["recordingId"], name)
+        await self._call(CAPTURE + "StartViewportRecording", then=started, options={
             "source": "GameViewport", "world": self.worlds[player], "frameRate": fps, "maxResolution": 1920,
             "maxDurationSeconds": limit})
-        self._recording = (status["recordingId"], name)
         self.mark("recording %s starts" % name)
 
     async def stop_recording(self):
@@ -265,7 +330,7 @@ class Play:
             raise PlayError("nothing is being recorded")
         identifier, name = self._recording
         self._recording = None
-        video = await self.tool(CAPTURE + "StopViewportRecording", recordingId=identifier)
+        video = await self._call(CAPTURE + "StopViewportRecording", recordingId=identifier)
         self.mark("recording %s ends" % name)
         if video["frameCount"]:
             shutil.copy(video["filesystemPath"], self.path(name + ".mp4"))  # The engine deletes old recordings.
