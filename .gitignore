@@ -75,6 +75,9 @@ Plugins/**/Intermediate/*
 # Cache files for the editor to use
 DerivedDataCache/*
 
+# Structurizr Local logs and search index
+/Docs/Diagrams/.structurizr/
+
 # JetBrains Rider
 .idea/
 *.DotSettings.user
