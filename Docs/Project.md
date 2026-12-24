@@ -138,4 +138,4 @@
 ## 7. 관련 문서
 
 - [Roadmap](Roadmap.md) — 개발 순서, 마일스톤과 단계별 완료 기준
-- [Architecture Overview](Architecture/Overview.md) — 시스템 구성, 서버와 클라이언트의 책임, 주요 설계 결정
+- [Architecture](Architecture.md) — 시스템 구성, 서버와 클라이언트의 책임, 주요 설계 결정
