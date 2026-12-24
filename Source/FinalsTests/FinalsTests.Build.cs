@@ -16,7 +16,7 @@ public class FinalsTests : ModuleRules
 
 		PrivateDependencyModuleNames.AddRange(new string[] {
 			"Core", "CoreUObject", "Engine", "InputCore", "EnhancedInput", "FinalsGame",
-			"CQTest", "EngineSettings", "LevelEditor", "UnrealEd"
+			"CQTest", "EngineSettings", "LevelEditor", "UnrealEd", "UMG", "Slate", "SlateCore"
 		});
 
 		SetupIrisSupport(Target);

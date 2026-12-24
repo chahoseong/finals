@@ -35,10 +35,14 @@ void AFinalsPlayerController::BeginPlay()
 			UE_LOG(LogFinalsPlayerController, Error, TEXT("%s has no DefaultMappingContext; the player cannot move."), *GetClass()->GetName());
 		}
 	}
-	if (CrosshairClass)
+	if (HUDWidgetClass)
 	{
-		Crosshair = CreateWidget<UUserWidget>(this, CrosshairClass);
-		Crosshair->AddToPlayerScreen();
+		HUDWidget = CreateWidget<UUserWidget>(this, HUDWidgetClass);
+		HUDWidget->AddToPlayerScreen();
+	}
+	else
+	{
+		UE_LOG(LogFinalsPlayerController, Error, TEXT("%s has no HUDWidgetClass; the player has no UI."), *GetClass()->GetName());
 	}
 }
 

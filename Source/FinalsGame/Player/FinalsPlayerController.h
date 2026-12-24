@@ -52,9 +52,12 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "Input")
 	TObjectPtr<UInputAction> AimAction;
 
-	/** Shown to the local player for as long as the controller exists. */
+	/**
+	 * The root of the local player's UI, shown for as long as the controller exists, whichever character they have.
+	 * What the UI consists of is up to this widget.
+	 */
 	UPROPERTY(EditDefaultsOnly, Category = "UI")
-	TSubclassOf<UUserWidget> CrosshairClass;
+	TSubclassOf<UUserWidget> HUDWidgetClass;
 
 	/**
 	 * The player's own character and weapon disappear from their view when an obstacle pushes the camera closer
@@ -69,7 +72,7 @@ protected:
 
 private:
 	UPROPERTY(Transient)
-	TObjectPtr<UUserWidget> Crosshair;
+	TObjectPtr<UUserWidget> HUDWidget;
 
 	bool bCharacterHidden = false;
 };
