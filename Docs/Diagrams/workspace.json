@@ -5,9 +5,9 @@
   "description" : "Finals 아키텍처",
   "documentation" : { },
   "id" : 1,
-  "lastModifiedAgent" : "structurizr/diagrams/e1a500a4-c18f-4f88-b35b-d9e1856e4937",
-  "lastModifiedDate" : "2026-12-23T13:22:24Z",
-  "lastModifiedUser" : "57087830",
+  "lastModifiedAgent" : "structurizr/diagrams/5100e1af-ca4b-47d6-ab47-7b384c888e91",
+  "lastModifiedDate" : "2026-12-24T12:20:24Z",
+  "lastModifiedUser" : "1638414996",
   "model" : {
     "people" : [ {
       "description" : "게임에 참여하는 플레이어",
@@ -43,7 +43,7 @@
     "softwareSystems" : [ {
       "containers" : [ {
         "components" : [ {
-          "description" : "플레이어의 입력을 처리하고 캐릭터를 제어한다.",
+          "description" : "사용자의 입력을 해석하고 로컬 플레이어를 위한 UI를 초기화한다.",
           "documentation" : { },
           "id" : "9",
           "name" : "Player",
@@ -51,13 +51,13 @@
             "structurizr.dsl.identifier" : "clientPlayer"
           },
           "relationships" : [ {
-            "description" : "이동 및 조준 입력을 전달한다.",
+            "description" : "캐릭터에 게임플레이 명령을 전달한다.",
             "destinationId" : "10",
             "id" : "14",
             "sourceId" : "9",
             "tags" : "Relationship,ComponentRelationship"
           }, {
-            "description" : "UI를 생성하고 화면에 표시한다.",
+            "description" : "로컬 플레이어를 위한 UI를 초기화한다.",
             "destinationId" : "13",
             "id" : "15",
             "sourceId" : "9",
@@ -65,7 +65,7 @@
           } ],
           "tags" : "Element,Component"
         }, {
-          "description" : "캐릭터의 상태와 이동, 조준을 처리한다.",
+          "description" : "캐릭터의 행동과 상태 변화를 결정하고 서버가 확정한 상태와 동기화한다.",
           "documentation" : { },
           "id" : "10",
           "name" : "Character",
@@ -73,13 +73,7 @@
             "structurizr.dsl.identifier" : "clientCharacter"
           },
           "relationships" : [ {
-            "description" : "조준 상태에 따라 카메라의 거리와 시야각을 조절한다.",
-            "destinationId" : "11",
-            "id" : "16",
-            "sourceId" : "10",
-            "tags" : "Relationship,ComponentRelationship"
-          }, {
-            "description" : "이동과 조준 입력을 전송한다.",
+            "description" : "캐릭터의 행동을 요청한다.",
             "destinationId" : "4",
             "id" : "20",
             "sourceId" : "10",
@@ -88,16 +82,23 @@
           } ],
           "tags" : "Element,Component"
         }, {
-          "description" : "3인칭 시점과 카메라 충돌을 처리한다.",
+          "description" : "플레이어의 시선 방향, 캐릭터의 상태 및 주변 환경에 따라 카메라의 위치, 방향, 시야각을 결정한다.",
           "documentation" : { },
           "id" : "11",
           "name" : "Camera",
           "properties" : {
             "structurizr.dsl.identifier" : "camera"
           },
+          "relationships" : [ {
+            "description" : "시점을 결정하기 위해 캐릭터의 상태를 참조한다.",
+            "destinationId" : "10",
+            "id" : "16",
+            "sourceId" : "11",
+            "tags" : "Relationship,ComponentRelationship"
+          } ],
           "tags" : "Element,Component"
         }, {
-          "description" : "캐릭터의 이동과 조준 상태를 애니메이션으로 표현한다.",
+          "description" : "캐릭터의 상태에 따라 자세와 동작을 결정하고 동작 간의 전환을 제어한다.",
           "documentation" : { },
           "id" : "12",
           "name" : "Animation",
@@ -105,7 +106,7 @@
             "structurizr.dsl.identifier" : "animation"
           },
           "relationships" : [ {
-            "description" : "이동 및 조준 상태를 참조한다.",
+            "description" : "자세와 동작을 결정하기 위해 캐릭터의 상태를 참조한다.",
             "destinationId" : "10",
             "id" : "17",
             "sourceId" : "12",
@@ -113,7 +114,7 @@
           } ],
           "tags" : "Element,Component"
         }, {
-          "description" : "플레이어에게 게임 정보와 시각적 피드백을 제공한다.",
+          "description" : "사용자 인터페이스를 구성하고 게임 정보와 시각적 피드백을 표현한다.",
           "documentation" : { },
           "id" : "13",
           "name" : "UI",
@@ -121,8 +122,8 @@
             "structurizr.dsl.identifier" : "ui"
           },
           "relationships" : [ {
-            "description" : "조준 전환 상태를 참조한다.",
-            "destinationId" : "10",
+            "description" : "시각적 피드백을 위해 시점 전환 정보를 참조한다.",
+            "destinationId" : "11",
             "id" : "18",
             "sourceId" : "13",
             "tags" : "Relationship,ComponentRelationship"
@@ -161,7 +162,7 @@
           "tags" : "Relationship",
           "technology" : "Unreal Engine Networking"
         }, {
-          "description" : "이동과 조준 상태를 동기화한다.",
+          "description" : "서버가 확정한 캐릭터의 상태를 동기화한다.",
           "destinationId" : "10",
           "id" : "21",
           "sourceId" : "4",
@@ -186,43 +187,43 @@
     "structurizr.inspection.ignore" : "0",
     "structurizr.inspection.error" : "10",
     "structurizr.inspection.warning" : "0",
-    "structurizr.dsl" : "d29ya3NwYWNlICJGaW5hbHMiICJGaW5hbHMg7JWE7YKk7YWN7LKYIiB7CiAgICBtb2RlbCB7CiAgICAgICAgdXNlciA9IHBlcnNvbiAiVXNlciIgIuqyjOyehOyXkCDssLjsl6ztlZjripQg7ZSM66CI7J207Ja0IgoKICAgICAgICBmaW5hbHMgPSBzb2Z0d2FyZVN5c3RlbSAiRmluYWxzIiAi66mA7Yuw7ZSM66CI7J207Ja0IDPsnbjsua0g7IqI7YyFIOqyjOyehCIgewogICAgICAgICAgICBjbGllbnQgPSBjb250YWluZXIgIkdhbWUgQ2xpZW50IiAi7ZSM66CI7J207Ja07J2YIOyeheugpeydhCDsspjrpqztlZjqs6Ag6rKM7J6EIOyEuOqzhOyZgCDsg4Htg5zrpbwg7Iuc6rCB7KCBwrfssq3qsIHsoIHsnLzroZwg7ZGc7ZiE7ZWc64ukLiIKICAgICAgICAgICAgc2VydmVyID0gY29udGFpbmVyICJEZWRpY2F0ZWQgU2VydmVyIiAi6rKM7J6EIOq3nOy5meyXkCDrlLDrnbwg7ZSM66CI7J207Ja07J2YIO2WieuPmeydhCDqsoDspp3tlZjqs6Ag6rKM7J6EIOyDge2DnOyZgCDqsr3quLAg6rKw6rO866W8IO2Zleygle2VnOuLpC4iCiAgICAgICAgfQoKICAgICAgICB1c2VyIC0+IGNsaWVudCAi6rKM7J6E7J2EIO2UjOugiOydtO2VnOuLpC4iICLtgqTrs7Trk5wsIOuniOyasOyKpCIKICAgICAgICBjbGllbnQgLT4gc2VydmVyICLtlIzroIjsnbTslrTsnZgg7ZaJ64+Z7J2EIOyalOyyre2VnOuLpC4iICJVbnJlYWwgRW5naW5lIE5ldHdvcmtpbmciCiAgICAgICAgc2VydmVyIC0+IGNsaWVudCAi6rKM7J6EIOyDge2DnOyZgCDsnbTrsqTtirjrpbwg7KCE64us7ZWc64ukLiIgIlVucmVhbCBFbmdpbmUgTmV0d29ya2luZyIKCiAgICAgICAgIWVsZW1lbnQgY2xpZW50IHsKICAgICAgICAgICAgY2xpZW50UGxheWVyID0gY29tcG9uZW50ICJQbGF5ZXIiICLtlIzroIjsnbTslrTsnZgg7J6F66Cl7J2EIOyymOumrO2VmOqzoCDsupDrpq3thLDrpbwg7KCc7Ja07ZWc64ukLiIKICAgICAgICAgICAgY2xpZW50Q2hhcmFjdGVyID0gY29tcG9uZW50ICJDaGFyYWN0ZXIiICLsupDrpq3thLDsnZgg7IOB7YOc7JmAIOydtOuPmSwg7KGw7KSA7J2EIOyymOumrO2VnOuLpC4iCiAgICAgICAgICAgIGNhbWVyYSA9IGNvbXBvbmVudCAiQ2FtZXJhIiAiM+yduOy5rSDsi5zsoJDqs7wg7Lm066mU6528IOy2qeuPjOydhCDsspjrpqztlZzri6QuIgogICAgICAgICAgICBhbmltYXRpb24gPSBjb21wb25lbnQgIkFuaW1hdGlvbiIgIuy6kOumre2EsOydmCDsnbTrj5nqs7wg7KGw7KSAIOyDge2DnOulvCDslaDri4jrqZTsnbTshZjsnLzroZwg7ZGc7ZiE7ZWc64ukLiIKICAgICAgICAgICAgdWkgPSBjb21wb25lbnQgIlVJIiAi7ZSM66CI7J207Ja07JeQ6rKMIOqyjOyehCDsoJXrs7TsmYAg7Iuc6rCB7KCBIO2UvOuTnOuwseydhCDsoJzqs7XtlZzri6QuIgoKICAgICAgICAgICAgY2xpZW50UGxheWVyIC0+IGNsaWVudENoYXJhY3RlciAi7J2064+ZIOuwjyDsobDspIAg7J6F66Cl7J2EIOyghOuLrO2VnOuLpC4iICIiICJDb21wb25lbnRSZWxhdGlvbnNoaXAiCiAgICAgICAgICAgIGNsaWVudFBsYXllciAtPiB1aSAiVUnrpbwg7IOd7ISx7ZWY6rOgIO2ZlOuptOyXkCDtkZzsi5ztlZzri6QuIiAiIiAiQ29tcG9uZW50UmVsYXRpb25zaGlwIgogICAgICAgICAgICBjbGllbnRDaGFyYWN0ZXIgLT4gY2FtZXJhICLsobDspIAg7IOB7YOc7JeQIOuUsOudvCDsubTrqZTrnbzsnZgg6rGw66as7JmAIOyLnOyVvOqwgeydhCDsobDsoIjtlZzri6QuIiAiIiAiQ29tcG9uZW50UmVsYXRpb25zaGlwIgogICAgICAgICAgICBhbmltYXRpb24gLT4gY2xpZW50Q2hhcmFjdGVyICLsnbTrj5kg67CPIOyhsOykgCDsg4Htg5zrpbwg7LC47KGw7ZWc64ukLiIgIiIgIkNvbXBvbmVudFJlbGF0aW9uc2hpcCIKICAgICAgICAgICAgdWkgLT4gY2xpZW50Q2hhcmFjdGVyICLsobDspIAg7KCE7ZmYIOyDge2DnOulvCDssLjsobDtlZzri6QuIiAiIiAiQ29tcG9uZW50UmVsYXRpb25zaGlwIgogICAgICAgIH0KCiAgICAgICAgdXNlciAtPiBjbGllbnRQbGF5ZXIgIuy6kOumre2EsOulvCDsobDsnpHtlZzri6QuIiAi7YKk67O065OcLCDrp4jsmrDsiqQiICJDb21wb25lbnRSZWxhdGlvbnNoaXAiCiAgICAgICAgY2xpZW50Q2hhcmFjdGVyIC0+IHNlcnZlciAi7J2064+Z6rO8IOyhsOykgCDsnoXroKXsnYQg7KCE7Iah7ZWc64ukLiIgIlVucmVhbCBFbmdpbmUgTmV0d29ya2luZyIgIkNvbXBvbmVudFJlbGF0aW9uc2hpcCIKICAgICAgICBzZXJ2ZXIgLT4gY2xpZW50Q2hhcmFjdGVyICLsnbTrj5nqs7wg7KGw7KSAIOyDge2DnOulvCDrj5nquLDtmZTtlZzri6QuIiAiVW5yZWFsIEVuZ2luZSBOZXR3b3JraW5nIiAiQ29tcG9uZW50UmVsYXRpb25zaGlwIgogICAgfQoKICAgIHZpZXdzIHsKICAgICAgICBjb250YWluZXIgZmluYWxzICJPdmVyYWxsU3lzdGVtIiB7CiAgICAgICAgICAgIHRpdGxlICJGaW5hbHMg4oCUIE92ZXJhbGwgU3lzdGVtIgogICAgICAgICAgICBpbmNsdWRlIHVzZXIgY2xpZW50IHNlcnZlcgogICAgICAgICAgICBwcm9wZXJ0aWVzIHsKICAgICAgICAgICAgICAgICJzdHJ1Y3R1cml6ci5tZXRhZGF0YSIgImZhbHNlIgogICAgICAgICAgICB9CiAgICAgICAgfQoKICAgICAgICBjb21wb25lbnQgY2xpZW50ICJHYW1lQ2xpZW50IiB7CiAgICAgICAgICAgIHRpdGxlICJGaW5hbHMg4oCUIEdhbWUgQ2xpZW50IgogICAgICAgICAgICBpbmNsdWRlIHVzZXIgY2xpZW50UGxheWVyIGNsaWVudENoYXJhY3RlciBjYW1lcmEgYW5pbWF0aW9uIHVpIHNlcnZlcgogICAgICAgICAgICBwcm9wZXJ0aWVzIHsKICAgICAgICAgICAgICAgICJzdHJ1Y3R1cml6ci5tZXRhZGF0YSIgImZhbHNlIgogICAgICAgICAgICB9CiAgICAgICAgfQoKICAgICAgICBzdHlsZXMgewogICAgICAgICAgICBlbGVtZW50ICJFbGVtZW50IiB7CiAgICAgICAgICAgICAgICBjb2xvciAjRkZGRkZGCiAgICAgICAgICAgICAgICBmb250U2l6ZSAyNgogICAgICAgICAgICB9CiAgICAgICAgICAgIGVsZW1lbnQgIlBlcnNvbiIgewogICAgICAgICAgICAgICAgc2hhcGUgUGVyc29uCiAgICAgICAgICAgICAgICBiYWNrZ3JvdW5kICMxNzNCNUQKICAgICAgICAgICAgICAgIHdpZHRoIDMzMAogICAgICAgICAgICAgICAgaGVpZ2h0IDM3MAogICAgICAgICAgICB9CiAgICAgICAgICAgIGVsZW1lbnQgIkNvbnRhaW5lciIgewogICAgICAgICAgICAgICAgYmFja2dyb3VuZCAjMTE2OEJECiAgICAgICAgICAgICAgICBzdHJva2UgIzBCNDg4NAogICAgICAgICAgICAgICAgd2lkdGggNDgwCiAgICAgICAgICAgICAgICBoZWlnaHQgMjkwCiAgICAgICAgICAgIH0KICAgICAgICAgICAgZWxlbWVudCAiQ29tcG9uZW50IiB7CiAgICAgICAgICAgICAgICBzaGFwZSBDb21wb25lbnQKICAgICAgICAgICAgICAgIGRlc2NyaXB0aW9uIGZhbHNlCiAgICAgICAgICAgICAgICBiYWNrZ3JvdW5kICNGRkZGRkYKICAgICAgICAgICAgICAgIGNvbG9yICMxMTY4QkQKICAgICAgICAgICAgICAgIHN0cm9rZSAjMTE2OEJECiAgICAgICAgICAgICAgICBzdHJva2VXaWR0aCA1CiAgICAgICAgICAgICAgICB3aWR0aCA0ODAKICAgICAgICAgICAgICAgIGhlaWdodCAyOTAKICAgICAgICAgICAgfQogICAgICAgICAgICByZWxhdGlvbnNoaXAgIlJlbGF0aW9uc2hpcCIgewogICAgICAgICAgICAgICAgY29sb3IgIzMzNDk1QQogICAgICAgICAgICAgICAgZGFzaGVkIGZhbHNlCiAgICAgICAgICAgICAgICB0aGlja25lc3MgMwogICAgICAgICAgICAgICAgd2lkdGggNDE1CiAgICAgICAgICAgICAgICBmb250U2l6ZSAyNQogICAgICAgICAgICB9CiAgICAgICAgICAgIHJlbGF0aW9uc2hpcCAiQ29tcG9uZW50UmVsYXRpb25zaGlwIiB7CiAgICAgICAgICAgICAgICBkYXNoZWQgdHJ1ZQogICAgICAgICAgICB9CiAgICAgICAgfQogICAgfQoKICAgIGNvbmZpZ3VyYXRpb24gewogICAgICAgIHNjb3BlIHNvZnR3YXJlc3lzdGVtCiAgICB9Cn0="
+    "structurizr.dsl" : "d29ya3NwYWNlICJGaW5hbHMiICJGaW5hbHMg7JWE7YKk7YWN7LKYIiB7CiAgICBtb2RlbCB7CiAgICAgICAgdXNlciA9IHBlcnNvbiAiVXNlciIgIuqyjOyehOyXkCDssLjsl6ztlZjripQg7ZSM66CI7J207Ja0IgoKICAgICAgICBmaW5hbHMgPSBzb2Z0d2FyZVN5c3RlbSAiRmluYWxzIiAi66mA7Yuw7ZSM66CI7J207Ja0IDPsnbjsua0g7IqI7YyFIOqyjOyehCIgewogICAgICAgICAgICBjbGllbnQgPSBjb250YWluZXIgIkdhbWUgQ2xpZW50IiAi7ZSM66CI7J207Ja07J2YIOyeheugpeydhCDsspjrpqztlZjqs6Ag6rKM7J6EIOyEuOqzhOyZgCDsg4Htg5zrpbwg7Iuc6rCB7KCBwrfssq3qsIHsoIHsnLzroZwg7ZGc7ZiE7ZWc64ukLiIKICAgICAgICAgICAgc2VydmVyID0gY29udGFpbmVyICJEZWRpY2F0ZWQgU2VydmVyIiAi6rKM7J6EIOq3nOy5meyXkCDrlLDrnbwg7ZSM66CI7J207Ja07J2YIO2WieuPmeydhCDqsoDspp3tlZjqs6Ag6rKM7J6EIOyDge2DnOyZgCDqsr3quLAg6rKw6rO866W8IO2Zleygle2VnOuLpC4iCiAgICAgICAgfQoKICAgICAgICB1c2VyIC0+IGNsaWVudCAi6rKM7J6E7J2EIO2UjOugiOydtO2VnOuLpC4iICLtgqTrs7Trk5wsIOuniOyasOyKpCIKICAgICAgICBjbGllbnQgLT4gc2VydmVyICLtlIzroIjsnbTslrTsnZgg7ZaJ64+Z7J2EIOyalOyyre2VnOuLpC4iICJVbnJlYWwgRW5naW5lIE5ldHdvcmtpbmciCiAgICAgICAgc2VydmVyIC0+IGNsaWVudCAi6rKM7J6EIOyDge2DnOyZgCDsnbTrsqTtirjrpbwg7KCE64us7ZWc64ukLiIgIlVucmVhbCBFbmdpbmUgTmV0d29ya2luZyIKCiAgICAgICAgIWVsZW1lbnQgY2xpZW50IHsKICAgICAgICAgICAgY2xpZW50UGxheWVyID0gY29tcG9uZW50ICJQbGF5ZXIiICLsgqzsmqnsnpDsnZgg7J6F66Cl7J2EIO2VtOyEne2VmOqzoCDroZzsu6wg7ZSM66CI7J207Ja066W8IOychO2VnCBVSeulvCDstIjquLDtmZTtlZzri6QuIgogICAgICAgICAgICBjbGllbnRDaGFyYWN0ZXIgPSBjb21wb25lbnQgIkNoYXJhY3RlciIgIuy6kOumre2EsOydmCDtlonrj5nqs7wg7IOB7YOcIOuzgO2ZlOulvCDqsrDsoJXtlZjqs6Ag7ISc67KE6rCAIO2Zleygle2VnCDsg4Htg5zsmYAg64+Z6riw7ZmU7ZWc64ukLiIKICAgICAgICAgICAgY2FtZXJhID0gY29tcG9uZW50ICJDYW1lcmEiICLtlIzroIjsnbTslrTsnZgg7Iuc7ISgIOuwqe2WpSwg7LqQ66at7YSw7J2YIOyDge2DnCDrsI8g7KO867OAIO2ZmOqyveyXkCDrlLDrnbwg7Lm066mU65287J2YIOychOy5mCwg67Cp7ZalLCDsi5zslbzqsIHsnYQg6rKw7KCV7ZWc64ukLiIKICAgICAgICAgICAgYW5pbWF0aW9uID0gY29tcG9uZW50ICJBbmltYXRpb24iICLsupDrpq3thLDsnZgg7IOB7YOc7JeQIOuUsOudvCDsnpDshLjsmYAg64+Z7J6R7J2EIOqysOygle2VmOqzoCDrj5nsnpEg6rCE7J2YIOyghO2ZmOydhCDsoJzslrTtlZzri6QuIgogICAgICAgICAgICB1aSA9IGNvbXBvbmVudCAiVUkiICLsgqzsmqnsnpAg7J247YSw7Y6Y7J207Iqk66W8IOq1rOyEse2VmOqzoCDqsozsnoQg7KCV67O07JmAIOyLnOqwgeyggSDtlLzrk5zrsLHsnYQg7ZGc7ZiE7ZWc64ukLiIKCiAgICAgICAgICAgIGNsaWVudFBsYXllciAtPiBjbGllbnRDaGFyYWN0ZXIgIuy6kOumre2EsOyXkCDqsozsnoTtlIzroIjsnbQg66qF66C57J2EIOyghOuLrO2VnOuLpC4iICIiICJDb21wb25lbnRSZWxhdGlvbnNoaXAiCiAgICAgICAgICAgIGNsaWVudFBsYXllciAtPiB1aSAi66Gc7LusIO2UjOugiOydtOyWtOulvCDsnITtlZwgVUnrpbwg7LSI6riw7ZmU7ZWc64ukLiIgIiIgIkNvbXBvbmVudFJlbGF0aW9uc2hpcCIKICAgICAgICAgICAgY2FtZXJhIC0+IGNsaWVudENoYXJhY3RlciAi7Iuc7KCQ7J2EIOqysOygle2VmOq4sCDsnITtlbQg7LqQ66at7YSw7J2YIOyDge2DnOulvCDssLjsobDtlZzri6QuIiAiIiAiQ29tcG9uZW50UmVsYXRpb25zaGlwIgogICAgICAgICAgICBhbmltYXRpb24gLT4gY2xpZW50Q2hhcmFjdGVyICLsnpDshLjsmYAg64+Z7J6R7J2EIOqysOygle2VmOq4sCDsnITtlbQg7LqQ66at7YSw7J2YIOyDge2DnOulvCDssLjsobDtlZzri6QuIiAiIiAiQ29tcG9uZW50UmVsYXRpb25zaGlwIgogICAgICAgICAgICB1aSAtPiBjYW1lcmEgIuyLnOqwgeyggSDtlLzrk5zrsLHsnYQg7JyE7ZW0IOyLnOygkCDsoITtmZgg7KCV67O066W8IOywuOyhsO2VnOuLpC4iICIiICJDb21wb25lbnRSZWxhdGlvbnNoaXAiCiAgICAgICAgfQoKICAgICAgICB1c2VyIC0+IGNsaWVudFBsYXllciAi7LqQ66at7YSw66W8IOyhsOyeke2VnOuLpC4iICLtgqTrs7Trk5wsIOuniOyasOyKpCIgIkNvbXBvbmVudFJlbGF0aW9uc2hpcCIKICAgICAgICBjbGllbnRDaGFyYWN0ZXIgLT4gc2VydmVyICLsupDrpq3thLDsnZgg7ZaJ64+Z7J2EIOyalOyyre2VnOuLpC4iICJVbnJlYWwgRW5naW5lIE5ldHdvcmtpbmciICJDb21wb25lbnRSZWxhdGlvbnNoaXAiCiAgICAgICAgc2VydmVyIC0+IGNsaWVudENoYXJhY3RlciAi7ISc67KE6rCAIO2Zleygle2VnCDsupDrpq3thLDsnZgg7IOB7YOc66W8IOuPmeq4sO2ZlO2VnOuLpC4iICJVbnJlYWwgRW5naW5lIE5ldHdvcmtpbmciICJDb21wb25lbnRSZWxhdGlvbnNoaXAiCiAgICB9CgogICAgdmlld3MgewogICAgICAgIGNvbnRhaW5lciBmaW5hbHMgIk92ZXJhbGxTeXN0ZW0iIHsKICAgICAgICAgICAgdGl0bGUgIkZpbmFscyDigJQgT3ZlcmFsbCBTeXN0ZW0iCiAgICAgICAgICAgIGluY2x1ZGUgdXNlciBjbGllbnQgc2VydmVyCiAgICAgICAgICAgIHByb3BlcnRpZXMgewogICAgICAgICAgICAgICAgInN0cnVjdHVyaXpyLm1ldGFkYXRhIiAiZmFsc2UiCiAgICAgICAgICAgIH0KICAgICAgICB9CgogICAgICAgIGNvbXBvbmVudCBjbGllbnQgIkdhbWVDbGllbnQiIHsKICAgICAgICAgICAgdGl0bGUgIkZpbmFscyDigJQgR2FtZSBDbGllbnQiCiAgICAgICAgICAgIGluY2x1ZGUgdXNlciBjbGllbnRQbGF5ZXIgY2xpZW50Q2hhcmFjdGVyIGNhbWVyYSBhbmltYXRpb24gdWkgc2VydmVyCiAgICAgICAgICAgIHByb3BlcnRpZXMgewogICAgICAgICAgICAgICAgInN0cnVjdHVyaXpyLm1ldGFkYXRhIiAiZmFsc2UiCiAgICAgICAgICAgIH0KICAgICAgICB9CgogICAgICAgIHN0eWxlcyB7CiAgICAgICAgICAgIGVsZW1lbnQgIkVsZW1lbnQiIHsKICAgICAgICAgICAgICAgIGNvbG9yICNGRkZGRkYKICAgICAgICAgICAgICAgIGZvbnRTaXplIDI2CiAgICAgICAgICAgIH0KICAgICAgICAgICAgZWxlbWVudCAiUGVyc29uIiB7CiAgICAgICAgICAgICAgICBzaGFwZSBQZXJzb24KICAgICAgICAgICAgICAgIGJhY2tncm91bmQgIzE3M0I1RAogICAgICAgICAgICAgICAgd2lkdGggMzMwCiAgICAgICAgICAgICAgICBoZWlnaHQgMzcwCiAgICAgICAgICAgIH0KICAgICAgICAgICAgZWxlbWVudCAiQ29udGFpbmVyIiB7CiAgICAgICAgICAgICAgICBiYWNrZ3JvdW5kICMxMTY4QkQKICAgICAgICAgICAgICAgIHN0cm9rZSAjMEI0ODg0CiAgICAgICAgICAgICAgICB3aWR0aCA0ODAKICAgICAgICAgICAgICAgIGhlaWdodCAyOTAKICAgICAgICAgICAgfQogICAgICAgICAgICBlbGVtZW50ICJDb21wb25lbnQiIHsKICAgICAgICAgICAgICAgIHNoYXBlIENvbXBvbmVudAogICAgICAgICAgICAgICAgZGVzY3JpcHRpb24gZmFsc2UKICAgICAgICAgICAgICAgIGJhY2tncm91bmQgI0ZGRkZGRgogICAgICAgICAgICAgICAgY29sb3IgIzExNjhCRAogICAgICAgICAgICAgICAgc3Ryb2tlICMxMTY4QkQKICAgICAgICAgICAgICAgIHN0cm9rZVdpZHRoIDUKICAgICAgICAgICAgICAgIHdpZHRoIDQ4MAogICAgICAgICAgICAgICAgaGVpZ2h0IDI5MAogICAgICAgICAgICB9CiAgICAgICAgICAgIHJlbGF0aW9uc2hpcCAiUmVsYXRpb25zaGlwIiB7CiAgICAgICAgICAgICAgICBjb2xvciAjMzM0OTVBCiAgICAgICAgICAgICAgICBkYXNoZWQgZmFsc2UKICAgICAgICAgICAgICAgIHRoaWNrbmVzcyAzCiAgICAgICAgICAgICAgICB3aWR0aCA0MTUKICAgICAgICAgICAgICAgIGZvbnRTaXplIDI1CiAgICAgICAgICAgIH0KICAgICAgICAgICAgcmVsYXRpb25zaGlwICJDb21wb25lbnRSZWxhdGlvbnNoaXAiIHsKICAgICAgICAgICAgICAgIGRhc2hlZCB0cnVlCiAgICAgICAgICAgIH0KICAgICAgICB9CiAgICB9CgogICAgY29uZmlndXJhdGlvbiB7CiAgICAgICAgc2NvcGUgc29mdHdhcmVzeXN0ZW0KICAgIH0KfQ=="
   },
   "views" : {
     "componentViews" : [ {
       "containerId" : "3",
       "dimensions" : {
-        "height" : 2038,
-        "width" : 3892
+        "height" : 2668,
+        "width" : 3482
       },
       "elements" : [ {
         "id" : "1",
-        "x" : 200,
-        "y" : 255
+        "x" : 1525,
+        "y" : 176
       }, {
         "id" : "4",
-        "x" : 3162,
-        "y" : 851
+        "x" : 2752,
+        "y" : 1406
       }, {
         "id" : "9",
-        "x" : 1292,
-        "y" : 276
+        "x" : 1450,
+        "y" : 823
       }, {
         "id" : "10",
-        "x" : 1861,
-        "y" : 851
+        "x" : 1450,
+        "y" : 1406
       }, {
         "id" : "11",
-        "x" : 899,
-        "y" : 1266
+        "x" : 300,
+        "y" : 1406
       }, {
         "id" : "12",
-        "x" : 899,
-        "y" : 851
+        "x" : 300,
+        "y" : 1896
       }, {
         "id" : "13",
-        "x" : 2492,
-        "y" : 276
+        "x" : 300,
+        "y" : 836
       } ],
       "externalContainerBoundariesVisible" : false,
       "key" : "GameClient",
@@ -251,11 +252,11 @@
         "id" : "21",
         "position" : 60,
         "vertices" : [ {
-          "x" : 3402,
-          "y" : 1371
+          "x" : 2992,
+          "y" : 1929
         }, {
-          "x" : 2101,
-          "y" : 1371
+          "x" : 1691,
+          "y" : 1929
         } ]
       } ],
       "title" : "Finals — Game Client"
