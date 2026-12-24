@@ -4,11 +4,51 @@
 #include "Camera/FinalsSpringArmComponent.h"
 
 #include "Camera/CameraComponent.h"
+#include "Character/FinalsCharacter.h"
 #include "CollisionQueryParams.h"
 #include "Engine/Engine.h"
 #include "Engine/World.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
+
+void UFinalsSpringArmComponent::BeginPlay()
+{
+	Super::BeginPlay();
+	NormalArmLength = TargetArmLength;
+	if (const UCameraComponent* Camera = GetCamera())
+	{
+		NormalFieldOfView = Camera->FieldOfView;
+	}
+}
+
+void UFinalsSpringArmComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
+{
+	// Before the engine's part, which places the camera. The character has made this frame's move by now.
+	if (IsLocalPlayersView())
+	{
+		UpdateAimView(DeltaTime);
+	}
+	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
+}
+
+void UFinalsSpringArmComponent::UpdateAimView(float DeltaTime)
+{
+	const AFinalsCharacter* Character = Cast<AFinalsCharacter>(GetOwner());
+	const float Target = Character && Character->IsAiming() ? 1.f : 0.f;
+	AimViewProgress = AimViewTime > 0.f ? FMath::FInterpConstantTo(AimViewProgress, Target, DeltaTime, 1.f / AimViewTime) : Target;
+
+	const float Alpha = GetAimViewAlpha();
+	TargetArmLength = FMath::Lerp(NormalArmLength, AimArmLength, Alpha);
+	if (UCameraComponent* Camera = GetCamera())
+	{
+		Camera->SetFieldOfView(FMath::Lerp(NormalFieldOfView, AimFieldOfView, Alpha));
+	}
+}
+
+float UFinalsSpringArmComponent::GetAimViewAlpha() const
+{
+	return FMath::SmoothStep(0.f, 1.f, AimViewProgress);
+}
 
 void UFinalsSpringArmComponent::UpdateDesiredArmLocation(bool bDoTrace, bool bDoLocationLag, bool bDoRotationLag, float DeltaTime)
 {
@@ -134,11 +174,7 @@ double UFinalsSpringArmComponent::SweepDistance(const FVector& Start, const FVec
 
 float UFinalsSpringArmComponent::GetProbeRadius() const
 {
-	const UCameraComponent* Camera = nullptr;
-	for (const USceneComponent* Child : GetAttachChildren())
-	{
-		Camera = Camera ? Camera : Cast<UCameraComponent>(Child);
-	}
+	const UCameraComponent* Camera = GetCamera();
 	if (!Camera)
 	{
 		return ProbeSize;
@@ -156,6 +192,18 @@ float UFinalsSpringArmComponent::GetProbeRadius() const
 	}
 	const double HalfHeight = FMath::Tan(FMath::DegreesToRadians(Camera->FieldOfView * 0.5)) / Camera->AspectRatio;
 	return GNearClippingPlane * FVector(1.0, HalfHeight * ScreenAspect, HalfHeight).Size();
+}
+
+UCameraComponent* UFinalsSpringArmComponent::GetCamera() const
+{
+	for (USceneComponent* Child : GetAttachChildren())
+	{
+		if (UCameraComponent* Camera = Cast<UCameraComponent>(Child))
+		{
+			return Camera;
+		}
+	}
+	return nullptr;
 }
 
 bool UFinalsSpringArmComponent::IsLocalPlayersView() const

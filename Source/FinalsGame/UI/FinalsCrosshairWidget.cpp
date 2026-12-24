@@ -3,7 +3,8 @@
 
 #include "UI/FinalsCrosshairWidget.h"
 
-#include "Character/FinalsCharacter.h"
+#include "Camera/FinalsSpringArmComponent.h"
+#include "GameFramework/Pawn.h"
 #include "Rendering/DrawElements.h"
 #include "Styling/CoreStyle.h"
 
@@ -20,12 +21,14 @@ int32 UFinalsCrosshairWidget::NativePaint(const FPaintArgs& Args, const FGeometr
 {
 	LayerId = Super::NativePaint(Args, AllottedGeometry, MyCullingRect, OutDrawElements, LayerId, InWidgetStyle, bParentEnabled);
 
-	const AFinalsCharacter* Character = GetOwningPlayerPawn<AFinalsCharacter>();
-	if (!Character)
+	// Looked up for every picture: the player's character comes and goes while the crosshair stays.
+	const APawn* Pawn = GetOwningPlayerPawn();
+	const UFinalsSpringArmComponent* View = Pawn ? Pawn->FindComponentByClass<UFinalsSpringArmComponent>() : nullptr;
+	if (!View)
 	{
 		return LayerId;
 	}
-	const float Aim = Character->GetAimViewAlpha();
+	const float Aim = View->GetAimViewAlpha();
 
 	// Work in screen pixels. Widths are even, so that they have the centre of the screen in their middle.
 	const float Scale = AllottedGeometry.Scale;

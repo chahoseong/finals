@@ -7,8 +7,13 @@
 #include "GameFramework/SpringArmComponent.h"
 #include "FinalsSpringArmComponent.generated.h"
 
+class UCameraComponent;
+
 /**
- * Keeps the local player's camera out of obstacles.
+ * Decides the local player's view: moves it closer while their character aims, and keeps it out of obstacles.
+ *
+ * It reads the character's state and never changes it. Each frame it first works out the view that state asks for,
+ * then what obstacles leave of it, because the room the camera needs depends on the field of view.
  *
  * The engine's arm checks one diagonal line from the character to the camera, so anything behind the player
  * also takes away the shoulder offset and moves the line of sight. This one checks two: from the character to
@@ -18,15 +23,38 @@
  * An obstacle shortens either distance at once and lets it grow back smoothly. TargetArmLength and SocketOffset
  * stay what the character's view asks for, so the camera always returns to the view of the moment.
  *
- * Only the player who controls the character has a view through it. All other copies skip the collision.
+ * Only the player who controls the character has a view through it. All other copies skip both.
  */
 UCLASS(ClassGroup = Camera, meta = (BlueprintSpawnableComponent))
 class FINALSGAME_API UFinalsSpringArmComponent : public USpringArmComponent
 {
 	GENERATED_BODY()
 
+public:
+	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
+
+	/** How far the local view has gone from the normal (0) to the aiming one (1), eased. 0 on other copies. */
+	float GetAimViewAlpha() const;
+
 protected:
+	virtual void BeginPlay() override;
 	virtual void UpdateDesiredArmLocation(bool bDoTrace, bool bDoLocationLag, bool bDoRotationLag, float DeltaTime) override;
+
+	/**
+	 * Camera distance while aiming. The normal distance is the TargetArmLength the arm starts with. SocketOffset is
+	 * the same for both: so the camera only slides along the line of sight, and whatever was under the crosshair
+	 * stays there at every distance.
+	 */
+	UPROPERTY(EditAnywhere, Category = CameraAiming, meta = (ClampMin = "0", ForceUnits = "cm"))
+	float AimArmLength = 150.f;
+
+	/** Horizontal field of view while aiming. The normal one is the one the camera starts with. */
+	UPROPERTY(EditAnywhere, Category = CameraAiming, meta = (ClampMin = "5", ClampMax = "170", ForceUnits = "deg"))
+	float AimFieldOfView = 70.f;
+
+	/** Seconds for the whole way between the two views, either way. */
+	UPROPERTY(EditAnywhere, Category = CameraAiming, meta = (ClampMin = "0", ForceUnits = "s"))
+	float AimViewTime = 0.2f;
 
 	/**
 	 * How long the way has to stay clear before the camera moves back (s). Longer than one sway of an unsteady
@@ -94,6 +122,18 @@ private:
 	float GetProbeRadius() const;
 
 	bool IsLocalPlayersView() const;
+
+	/** The camera at the end of the arm, or null. */
+	UCameraComponent* GetCamera() const;
+
+	/** Moves the view towards the one for the character's current state. */
+	void UpdateAimView(float DeltaTime);
+
+	/** Position in the view transition, 0 to 1, linear in time. Reversing goes back from where it is. */
+	float AimViewProgress = 0.f;
+
+	float NormalArmLength = 0.f;
+	float NormalFieldOfView = 0.f;
 
 	FReach ShoulderReach;
 	FReach BackReach;

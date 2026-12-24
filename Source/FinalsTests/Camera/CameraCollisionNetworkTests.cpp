@@ -76,6 +76,39 @@ FINALS_NETWORK_TEST_CLASS(CollisionNetwork, "Finals.Camera")
 			});
 	}
 
+	TEST_METHOD(Aiming_ChangesOnlyTheAimingPlayersView)
+	{
+		Network
+			.ThenClient(1, [this](FState& B) { Others = { OwnCharacter(B), OtherCharacter(B) }; })
+			.ThenServer([this](FState& Server) { Others.Add(ServerCharacter(Server, 0)); });
+		// Checked while A holds the button: the others soon learn that A has let go.
+		Hold(0, AimAction, FInputActionValue(true), 1.0, [this](FState& A)
+		{
+			AimDistance = FinalsTests::CameraDistance(*OwnCharacter(A));
+			AimFieldOfView = OwnCharacter(A)->GetFollowCamera()->FieldOfView;
+			OthersAiming = 0;
+			for (const TWeakObjectPtr<AFinalsCharacter>& Other : Others)
+			{
+				OthersAiming += Other->IsAiming();
+				OthersMoved += !FMath::IsNearlyEqual(FinalsTests::CameraDistance(*Other), 250.0, 0.1) || !FMath::IsNearlyEqual(Other->GetFollowCamera()->FieldOfView, 90.f, 0.1f);
+			}
+		});
+		Network.Then([this]()
+		{
+			ASSERT_THAT(IsNear(AimDistance, 150.0, 0.1));
+			ASSERT_THAT(IsNear(AimFieldOfView, 70.f, 0.1f));
+			// B's copy of A and the server's know that A aims, and still leave its camera alone. So does B's own.
+			ASSERT_THAT(AreEqual(2, OthersAiming));
+			ASSERT_THAT(AreEqual(0, OthersMoved));
+		});
+	}
+
+	TArray<TWeakObjectPtr<AFinalsCharacter>> Others;
+	int32 OthersAiming = 0;
+	int32 OthersMoved = 0;
+	double AimDistance = 0.0;
+	float AimFieldOfView = 0.f;
+
 	TEST_METHOD(BadConnection_DoesNotLetTheCameraIntoAWall)
 	{
 		auto Worsen = [](FState& State)

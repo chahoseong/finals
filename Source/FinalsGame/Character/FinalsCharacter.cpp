@@ -89,34 +89,3 @@ void AFinalsCharacter::NotifyControllerChanged()
 		bIsAiming = false;
 	}
 }
-
-void AFinalsCharacter::BeginPlay()
-{
-	Super::BeginPlay();
-	NormalArmLength = CameraBoom->TargetArmLength;
-	NormalFieldOfView = FollowCamera->FieldOfView;
-}
-
-void AFinalsCharacter::Tick(float DeltaSeconds)
-{
-	Super::Tick(DeltaSeconds);
-	if (IsLocallyControlled())
-	{
-		UpdateAimView(DeltaSeconds);
-	}
-}
-
-void AFinalsCharacter::UpdateAimView(float DeltaSeconds)
-{
-	const float Target = bIsAiming ? 1.f : 0.f;
-	AimViewProgress = AimViewTime > 0.f ? FMath::FInterpConstantTo(AimViewProgress, Target, DeltaSeconds, 1.f / AimViewTime) : Target;
-
-	const float Alpha = GetAimViewAlpha();
-	CameraBoom->TargetArmLength = FMath::Lerp(NormalArmLength, AimArmLength, Alpha);
-	FollowCamera->SetFieldOfView(FMath::Lerp(NormalFieldOfView, AimFieldOfView, Alpha));
-}
-
-float AFinalsCharacter::GetAimViewAlpha() const
-{
-	return FMath::SmoothStep(0.f, 1.f, AimViewProgress);
-}
