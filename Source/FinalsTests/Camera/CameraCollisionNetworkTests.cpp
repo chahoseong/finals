@@ -109,6 +109,43 @@ FINALS_NETWORK_TEST_CLASS(CollisionNetwork, "Finals.Camera")
 	double AimDistance = 0.0;
 	float AimFieldOfView = 0.f;
 
+	TEST_METHOD(LosingAndRegainingControl_LeavesNothingOfTheAimingView)
+	{
+		auto CheckNormalView = [this](const AFinalsCharacter& Character)
+		{
+			ASSERT_THAT(IsNear(FinalsTests::CameraDistance(Character), 250.0, 0.1));
+			ASSERT_THAT(IsNear(Character.GetFollowCamera()->FieldOfView, 90.f, 0.1f));
+		};
+		Network
+			.ThenClient(0, [this](FState& A) { Lost = OwnCharacter(A); })
+			.ThenServer([this](FState& Server) { ServerLost = ServerCharacter(Server, 0); });
+		// The server takes the character away while A still holds the button.
+		Hold(0, AimAction, FInputActionValue(true), 1.0, [this](FState& A)
+		{
+			if (AController* Controller = ServerLost->GetController(); Controller && OwnCharacter(A) && Lost->GetFollowCamera()->FieldOfView < 70.1f)
+			{
+				bAimedWhenLost = true;
+				Controller->UnPossess();
+			}
+		});
+		Network.UntilClient(TEXT("A has no character"), 0, [this](FState& A) { return !OwnCharacter(A); });
+		Wait(0.2);
+		Network
+			.ThenClient(0, [this, CheckNormalView](FState& A)
+			{
+				ASSERT_THAT(IsTrue(bAimedWhenLost));
+				ASSERT_THAT(IsFalse(Lost->IsAiming()));
+				CheckNormalView(*Lost);
+			})
+			.ThenServer(TEXT("Give it back"), [this](FState& Server) { Server.ClientConnections[0]->PlayerController->Possess(ServerLost.Get()); })
+			.UntilClient(TEXT("A has it back"), 0, [this](FState& A) { return OwnCharacter(A) == Lost.Get(); })
+			.ThenClient(0, [this, CheckNormalView](FState& A) { CheckNormalView(*Lost); });
+	}
+
+	TWeakObjectPtr<AFinalsCharacter> Lost;
+	TWeakObjectPtr<AFinalsCharacter> ServerLost;
+	bool bAimedWhenLost = false;
+
 	TEST_METHOD(BadConnection_DoesNotLetTheCameraIntoAWall)
 	{
 		auto Worsen = [](FState& State)

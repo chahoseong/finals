@@ -5,8 +5,10 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/SpringArmComponent.h"
+#include "UObject/ObjectKey.h"
 #include "FinalsSpringArmComponent.generated.h"
 
+class APlayerController;
 class UCameraComponent;
 
 /**
@@ -23,7 +25,9 @@ class UCameraComponent;
  * An obstacle shortens either distance at once and lets it grow back smoothly. TargetArmLength and SocketOffset
  * stay what the character's view asks for, so the camera always returns to the view of the moment.
  *
- * Only the player who controls the character has a view through it. All other copies skip both.
+ * Only the player who controls the character has a view through it. All other copies skip both. What the arm
+ * remembers of a view belongs to the player who had it: whoever gets the character next, or gets it back, starts
+ * with the normal view and the obstacles of that moment.
  */
 UCLASS(ClassGroup = Camera, meta = (BlueprintSpawnableComponent))
 class FINALSGAME_API UFinalsSpringArmComponent : public USpringArmComponent
@@ -33,7 +37,7 @@ class FINALSGAME_API UFinalsSpringArmComponent : public USpringArmComponent
 public:
 	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
 
-	/** How far the local view has gone from the normal (0) to the aiming one (1), eased. 0 on other copies. */
+	/** How far the local view has gone from the normal (0) to the aiming one (1), eased. 0 while no local player has the character. */
 	float GetAimViewAlpha() const;
 
 protected:
@@ -121,13 +125,23 @@ private:
 	 */
 	float GetProbeRadius() const;
 
-	bool IsLocalPlayersView() const;
+	/** The local player who controls the character and so has the view, or null. */
+	const APlayerController* GetViewer() const;
+
+	/** Back to the normal view, with nothing remembered of the last one. */
+	void ResetView();
 
 	/** The camera at the end of the arm, or null. */
 	UCameraComponent* GetCamera() const;
 
 	/** Moves the view towards the one for the character's current state. */
 	void UpdateAimView(float DeltaTime);
+
+	/** Sets the distance and the field of view that belong to AimViewProgress. */
+	void ApplyAimView();
+
+	/** Who had the view last frame. A key, so that a player who is gone still differs from none. */
+	TObjectKey<APlayerController> LastViewer;
 
 	/** Position in the view transition, 0 to 1, linear in time. Reversing goes back from where it is. */
 	float AimViewProgress = 0.f;

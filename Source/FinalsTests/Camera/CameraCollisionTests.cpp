@@ -4,6 +4,7 @@
 #include "CQTest.h"
 
 #include "Camera/CameraComponent.h"
+#include "Camera/FinalsSpringArmComponent.h"
 #include "Character/FinalsCharacter.h"
 #include "Engine/World.h"
 #include "Player/FinalsPlayerController.h"
@@ -81,6 +82,8 @@ TEST_CLASS(Collision, "Finals.Camera")
 	// Where the camera is ----------------------------------------------------------------------------
 
 	double Distance() const { return FinalsTests::CameraDistance(*Character); }
+	float Fov() const { return Character->GetFollowCamera()->FieldOfView; }
+	float AimViewAlpha() const { return Character->FindComponentByClass<UFinalsSpringArmComponent>()->GetAimViewAlpha(); }
 	double SightError() const { return FinalsTests::SightError(*Character); }
 	bool CutsIntoObstacle() const { return FinalsTests::CameraCutsIntoObstacle(*Character); }
 
@@ -153,6 +156,43 @@ TEST_CLASS(Collision, "Finals.Camera")
 		Wall->Destroy();
 		Step(90);
 		Expect(FMath::IsNearlyEqual(Distance(), NormalDistance, 1.0), TEXT("returns to the normal distance"));
+	}
+
+	TEST_METHOD(LosingControl_LeavesTheNormalView)
+	{
+		const float NormalFov = Fov();
+		FinalsTests::AddBox(*World, FVector(-110.0, 0.0, 200.0), FVector(100.0, 2000.0, 400.0));
+		Aim(true);
+		Step(60);
+		Expect(AimViewAlpha() == 1.f && Fov() < NormalFov && Distance() < AimDistance, TEXT("aims, pulled in, before"));
+		Player->UnPossess();
+		Step();
+		Expect(AimViewAlpha() == 0.f, TEXT("no aiming view"));
+		Expect(FMath::IsNearlyEqual(Fov(), NormalFov, 0.01f), TEXT("the normal field of view"));
+		Expect(FMath::IsNearlyEqual(Distance(), NormalDistance, 0.1), TEXT("the normal distance"));
+	}
+
+	TEST_METHOD(RegainingControl_StartsWithTheViewOfTheMoment)
+	{
+		const float NormalFov = Fov();
+		AActor* Wall = FinalsTests::AddBox(*World, FVector(-110.0, 0.0, 200.0), FVector(100.0, 2000.0, 400.0));
+		Aim(true);
+		Step(60);
+		Player->UnPossess();
+		Step(10);
+		Wall->Destroy();
+		Player->Possess(Character);
+		Step();
+		TestRunner->AddInfo(FString::Printf(TEXT("Without the wall: distance %.1f, field of view %.1f"), Distance(), Fov()));
+		Expect(FMath::IsNearlyEqual(Distance(), NormalDistance, 0.1), TEXT("nothing left of the wall that is gone"));
+		Expect(FMath::IsNearlyEqual(Fov(), NormalFov, 0.01f) && AimViewAlpha() == 0.f, TEXT("nothing left of the aiming view"));
+
+		Player->UnPossess();
+		Step(10);
+		FinalsTests::AddBox(*World, FVector(-110.0, 0.0, 200.0), FVector(100.0, 2000.0, 400.0));
+		Player->Possess(Character);
+		Step();
+		Expect(Distance() < 60.0 && !CutsIntoObstacle(), TEXT("in front of a wall that is new, from the first frame"));
 	}
 
 	TEST_METHOD(FrameRate_DoesNotChangeTheReturn)

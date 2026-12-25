@@ -24,11 +24,26 @@ void UFinalsSpringArmComponent::BeginPlay()
 void UFinalsSpringArmComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
 {
 	// Before the engine's part, which places the camera. The character has made this frame's move by now.
-	if (IsLocalPlayersView())
+	const APlayerController* Viewer = GetViewer();
+	if (LastViewer != Viewer)
+	{
+		LastViewer = Viewer;
+		ResetView();
+	}
+	if (Viewer)
 	{
 		UpdateAimView(DeltaTime);
 	}
 	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
+}
+
+void UFinalsSpringArmComponent::ResetView()
+{
+	AimViewProgress = 0.f;
+	ApplyAimView();
+	ShoulderReach = {};
+	BackReach = {};
+	bHasLastView = false;
 }
 
 void UFinalsSpringArmComponent::UpdateAimView(float DeltaTime)
@@ -36,7 +51,11 @@ void UFinalsSpringArmComponent::UpdateAimView(float DeltaTime)
 	const AFinalsCharacter* Character = Cast<AFinalsCharacter>(GetOwner());
 	const float Target = Character && Character->IsAiming() ? 1.f : 0.f;
 	AimViewProgress = AimViewTime > 0.f ? FMath::FInterpConstantTo(AimViewProgress, Target, DeltaTime, 1.f / AimViewTime) : Target;
+	ApplyAimView();
+}
 
+void UFinalsSpringArmComponent::ApplyAimView()
+{
 	const float Alpha = GetAimViewAlpha();
 	TargetArmLength = FMath::Lerp(NormalArmLength, AimArmLength, Alpha);
 	if (UCameraComponent* Camera = GetCamera())
@@ -54,7 +73,7 @@ void UFinalsSpringArmComponent::UpdateDesiredArmLocation(bool bDoTrace, bool bDo
 {
 	// The engine works out where the arm starts, where it points and where the camera goes without obstacles.
 	Super::UpdateDesiredArmLocation(false, bDoLocationLag, bDoRotationLag, DeltaTime);
-	if (!bDoTrace || !IsLocalPlayersView())
+	if (!bDoTrace || !GetViewer())
 	{
 		return;
 	}
@@ -206,9 +225,9 @@ UCameraComponent* UFinalsSpringArmComponent::GetCamera() const
 	return nullptr;
 }
 
-bool UFinalsSpringArmComponent::IsLocalPlayersView() const
+const APlayerController* UFinalsSpringArmComponent::GetViewer() const
 {
 	const APawn* Pawn = Cast<APawn>(GetOwner());
 	const APlayerController* Player = Pawn ? Pawn->GetController<APlayerController>() : nullptr;
-	return Player && Player->IsLocalController();
+	return Player && Player->IsLocalController() ? Player : nullptr;
 }
