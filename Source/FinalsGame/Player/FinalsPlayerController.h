@@ -29,6 +29,10 @@ public:
 	/** Asked for every picture of this player's view: leaves out their own character when it would fill it. */
 	virtual void UpdateHiddenComponents(const FVector& ViewLocation, TSet<FPrimitiveComponentId>& HiddenComponents) override;
 
+#if WITH_EDITOR
+	virtual EDataValidationResult IsDataValid(FDataValidationContext& Context) const override;
+#endif
+
 protected:
 	virtual void BeginPlay() override;
 	virtual void SetupInputComponent() override;
@@ -73,6 +77,9 @@ protected:
 private:
 	UPROPERTY(Transient)
 	TObjectPtr<UUserWidget> HUDWidget;
+
+	/** Without a HUD the game goes on, and the log says why there is none. */
+	void CreateHUD();
 
 	bool bCharacterHidden = false;
 };

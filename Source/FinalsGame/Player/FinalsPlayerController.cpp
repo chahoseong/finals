@@ -12,6 +12,9 @@
 #include "Engine/LocalPlayer.h"
 #include "GameFramework/Pawn.h"
 #include "InputActionValue.h"
+#include "Misc/DataValidation.h"
+
+#define LOCTEXT_NAMESPACE "FinalsPlayerController"
 
 DEFINE_LOG_CATEGORY_STATIC(LogFinalsPlayerController, Log, All);
 
@@ -35,16 +38,48 @@ void AFinalsPlayerController::BeginPlay()
 			UE_LOG(LogFinalsPlayerController, Error, TEXT("%s has no DefaultMappingContext; the player cannot move."), *GetClass()->GetName());
 		}
 	}
-	if (HUDWidgetClass)
-	{
-		HUDWidget = CreateWidget<UUserWidget>(this, HUDWidgetClass);
-		HUDWidget->AddToPlayerScreen();
-	}
-	else
+	CreateHUD();
+}
+
+void AFinalsPlayerController::CreateHUD()
+{
+	if (!HUDWidgetClass)
 	{
 		UE_LOG(LogFinalsPlayerController, Error, TEXT("%s has no HUDWidgetClass; the player has no UI."), *GetClass()->GetName());
+		return;
+	}
+	HUDWidget = CreateWidget<UUserWidget>(this, HUDWidgetClass);
+	if (!HUDWidget)
+	{
+		UE_LOG(LogFinalsPlayerController, Error, TEXT("%s could not create its HUD from %s; the player has no UI."), *GetClass()->GetName(), *HUDWidgetClass->GetName());
+		return;
+	}
+	// Not what AddToPlayerScreen returns: that is true even when the viewport did not take the widget.
+	HUDWidget->AddToPlayerScreen();
+	if (!HUDWidget->IsInViewport())
+	{
+		UE_LOG(LogFinalsPlayerController, Error, TEXT("%s could not add its HUD %s to the screen; the player has no UI."), *GetClass()->GetName(), *HUDWidgetClass->GetName());
+		HUDWidget = nullptr;
 	}
 }
+
+#if WITH_EDITOR
+EDataValidationResult AFinalsPlayerController::IsDataValid(FDataValidationContext& Context) const
+{
+	const EDataValidationResult Result = Super::IsDataValid(Context);
+	if (!HUDWidgetClass)
+	{
+		Context.AddError(LOCTEXT("NoHUDWidgetClass", "HUDWidgetClass is not set; the player would have no UI."));
+		return EDataValidationResult::Invalid;
+	}
+	if (HUDWidgetClass->HasAnyClassFlags(CLASS_Abstract))
+	{
+		Context.AddError(FText::Format(LOCTEXT("AbstractHUDWidgetClass", "HUDWidgetClass {0} is abstract and cannot be created; the player would have no UI."), FText::FromString(HUDWidgetClass->GetName())));
+		return EDataValidationResult::Invalid;
+	}
+	return Result;
+}
+#endif
 
 void AFinalsPlayerController::SetupInputComponent()
 {
@@ -128,3 +163,5 @@ void AFinalsPlayerController::UpdateHiddenComponents(const FVector& ViewLocation
 		HiddenComponents.Add(FinalsCharacter->GetWeaponMesh()->GetPrimitiveSceneId());
 	}
 }
+
+#undef LOCTEXT_NAMESPACE
